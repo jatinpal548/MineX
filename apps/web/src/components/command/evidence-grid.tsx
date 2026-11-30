@@ -10,7 +10,7 @@ import { formatCoords, formatDateTime } from '@/lib/format';
  * renders them. A simulated photo ALWAYS carries the "SIMULATED FIELD EVIDENCE"
  * label - it is never hidden.
  */
-export async function EvidenceGrid({ items }: { items: EvidenceItem[] }) {
+export async function EvidenceGrid({ items, comparison = false }: { items: EvidenceItem[]; comparison?: boolean }) {
   if (items.length === 0) {
     return (
       <EmptyState icon={ImageOff} title="No evidence attached" compact />
@@ -20,7 +20,7 @@ export async function EvidenceGrid({ items }: { items: EvidenceItem[] }) {
   const urls = await signEvidencePaths(items.map((i) => i.storagePath));
 
   return (
-    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+    <ul className={comparison ? 'grid gap-3 xl:grid-cols-2' : 'grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4'}>
       {items.map((item) => {
         const url = urls[item.storagePath] ?? null;
         const isImage = (item.mimeType ?? 'image/').startsWith('image/');
@@ -28,13 +28,15 @@ export async function EvidenceGrid({ items }: { items: EvidenceItem[] }) {
           <li key={item.id} className="overflow-hidden rounded-lg border border-border bg-surface">
             <div className="relative aspect-square bg-surface-muted">
               {url && isImage ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={url}
-                  alt={item.caption ?? item.fileName ?? 'Inspection evidence'}
-                  className="h-full w-full object-cover"
-                  loading="lazy"
-                />
+                <a href={url} target="_blank" rel="noreferrer" className="block h-full">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={url}
+                    alt={item.caption ?? item.fileName ?? 'Inspection evidence'}
+                    className={comparison ? 'h-full w-full object-contain' : 'h-full w-full object-cover'}
+                    loading="lazy"
+                  />
+                </a>
               ) : (
                 <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-secondary">
                   <ImageOff className="h-5 w-5" strokeWidth={1.5} />

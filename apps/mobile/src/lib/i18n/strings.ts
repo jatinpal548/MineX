@@ -25,6 +25,7 @@ const en: Dict = {
   'tab.home': 'Home',
   'tab.inspections': 'Inspections',
   'tab.alerts': 'Alerts',
+  'tab.actions': 'Actions',
   'tab.profile': 'Profile',
 
   // common actions
@@ -264,6 +265,7 @@ const hi: Dict = {
   'tab.home': 'होम',
   'tab.inspections': 'निरीक्षण',
   'tab.alerts': 'अलर्ट',
+  'tab.actions': 'कार्य',
   'tab.profile': 'प्रोफ़ाइल',
 
   'action.startInspection': 'निरीक्षण शुरू करें',

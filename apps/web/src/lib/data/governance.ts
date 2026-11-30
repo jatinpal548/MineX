@@ -17,6 +17,8 @@ export interface GovernanceEvent {
 
 const ACTION_LABEL: Record<string, string> = {
   'corrective_action.assigned': 'Assigned',
+  'corrective_action.offered': 'Offered to available workers',
+  'corrective_action.offer_accepted': 'Work offer accepted',
   'corrective_action.progress': 'Progress updated',
   'corrective_action.status': 'Status changed',
   'corrective_action.submitted': 'Submitted for verification',

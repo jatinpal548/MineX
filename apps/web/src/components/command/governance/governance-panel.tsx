@@ -34,6 +34,7 @@ interface Assignee {
 }
 
 const ERROR_TEXT: Record<string, string> = {
+  no_available_workers: 'The selected person is busy or unavailable, and no other workers are available in this mine.',
   unauthorized: 'Your session has expired. Sign in again.',
   forbidden: 'You do not have permission to perform this action.',
   forbidden_or_wrong_state: 'You cannot verify this action, or it is no longer awaiting verification.',
@@ -75,13 +76,18 @@ export function GovernancePanel({
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [offerNotice, setOfferNotice] = useState<string | null>(null);
 
   const run = (fn: () => Promise<ActionResult>) => {
     setError(null);
+    setOfferNotice(null);
     startTransition(async () => {
       const res = await fn();
       if (res.ok) {
         setDialog(null);
+        if (res.offeredTo) {
+          setOfferNotice(`The selected person is busy or unavailable. Work offered to ${res.offeredTo} available ${res.offeredTo === 1 ? 'worker' : 'workers'}.`);
+        }
       } else {
         setError(ERROR_TEXT[res.error] ?? res.error);
       }
@@ -104,6 +110,7 @@ export function GovernancePanel({
       </div>
 
       <div className="space-y-2 p-5">
+        {offerNotice ? <p role="status" className="text-sm text-safe-600">{offerNotice}</p> : null}
         {c.isTerminal ? (
           <p className="flex items-center gap-2 text-sm text-safe-600">
             <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
@@ -335,7 +342,7 @@ function DialogActions({
 }
 
 const fieldCls =
-  'mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-graphite-400';
+  'mt-1 w-full rounded-md border border-border bg-graphite-950/60 px-3 py-2 text-sm text-primary outline-none transition-colors focus:border-accent-500/70 focus:ring-2 focus:ring-accent-500/20';
 
 function AssignDialog({
   assignees,

@@ -5,9 +5,9 @@ import { publicEnv } from '@/lib/env';
 type CookieToSet = { name: string; value: string; options: CookieOptions };
 
 const PROTECTED_PREFIXES = [
-  '/dashboard', '/inspections', '/observations', '/corrective-actions', '/risk-map',
+  '/dashboard', '/inspections', '/observations', '/corrective-actions', '/risk-map', '/urgent-reports', '/dispatch',
   '/compliance', '/documents', '/contractors', '/attendance', '/grievances',
-  '/mine-operations', '/reports', '/notifications', '/profile', '/settings',
+  '/mine-operations', '/reports', '/notifications', '/profile',
 ];
 
 /**

@@ -590,11 +590,7 @@ export async function submitInspectionOffline(
     args: { draft: submitted },
   });
   kick();
-  const summary = await queueSummary(draft.id);
-  // give the engine a beat to flush if we're online
-  await new Promise((r) => setTimeout(r, 400));
-  const after = await queueSummary(draft.id);
-  return { status: 'submitted', synced: after.total === 0 && summary.total >= 0 };
+  return { status: 'submitted', synced: (await queueSummary(draft.id)).total === 0 };
 }
 
 /* --------------------------- delete draft -------------------- */
@@ -687,14 +683,18 @@ export async function loadDraftOffline(id: string): Promise<InspectionDraft> {
   }
 }
 
-export async function listInspectionsOffline(): Promise<repo.InspectionListRow[]> {
+export async function listInspectionsOffline(
+  { localOnly = false, inspectorId }: { localOnly?: boolean; inspectorId?: string } = {},
+): Promise<repo.InspectionListRow[]> {
   let server: repo.InspectionListRow[] = [];
-  let offline = false;
-  try {
-    server = await repo.fetchInspectionList();
-  } catch (e) {
-    if (!(e instanceof OfflineError)) throw e;
-    offline = true;
+  let offline = localOnly;
+  if (!localOnly) {
+    try {
+      server = await repo.fetchInspectionList(inspectorId);
+    } catch (e) {
+      if (!(e instanceof OfflineError)) throw e;
+      offline = true;
+    }
   }
 
   const byId = new Map(server.map((r) => [r.id, { ...r } as repo.InspectionListRow]));
@@ -707,6 +707,8 @@ export async function listInspectionsOffline(): Promise<repo.InspectionListRow[]
 
     const rec = await getRecord<InspectionDraft>('inspection', lid);
     const d = rec?.payload;
+    if (inspectorId && d && d.inspectorId !== inspectorId) continue;
+    if (inspectorId && !d && !byId.has(lid)) continue;
 
     // progress detail from the local snapshot + un-synced overlay (no network)
     let answered: number | undefined;
@@ -728,6 +730,10 @@ export async function listInspectionsOffline(): Promise<repo.InspectionListRow[]
     const existing = byId.get(lid);
     if (existing) {
       existing.syncState = state;
+      if (d?.status === 'submitted' && existing.status === 'in_progress') {
+        existing.status = d.status;
+        existing.submittedAt = d.submittedAt;
+      }
       if (answered !== undefined) {
         existing.answered = answered;
         existing.itemCount = itemCount;

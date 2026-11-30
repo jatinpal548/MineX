@@ -10,9 +10,13 @@
  */
 import { cache } from 'react';
 import { getRoleDefinition } from '@coalguard/config';
-import type { RoleAssignment } from '@coalguard/types';
 import { createClient } from '@/lib/supabase/server';
-import { getSessionUser, getVerifiedUser, type SessionUser } from '@/lib/auth';
+import {
+  getSessionUser,
+  getVerifiedUser,
+  type ScopedRoleAssignment as RoleAssignment,
+  type SessionUser,
+} from '@/lib/auth';
 
 export interface MineOption {
   id: string;
@@ -44,22 +48,22 @@ async function resolveScope(
     case 'corporate':
       return { scopeLabel: 'All operations', scopeKicker: 'Corporate HQ' };
     case 'subsidiary': {
-      const { data } = await supabase
+      const data = primary.subsidiary ?? (await supabase
         .from('subsidiaries')
         .select('name, code')
         .eq('id', primary.subsidiary_id ?? '')
-        .maybeSingle();
+        .maybeSingle()).data;
       return {
         scopeLabel: data?.name ?? 'Subsidiary',
         scopeKicker: `Subsidiary HQ${data?.code ? ` · ${data.code}` : ''}`,
       };
     }
     case 'region': {
-      const { data } = await supabase
+      const data = primary.region ?? (await supabase
         .from('regions')
         .select('name, subsidiary:subsidiaries(name, code)')
         .eq('id', primary.region_id ?? '')
-        .maybeSingle();
+        .maybeSingle()).data;
       const sub = data?.subsidiary as { name?: string; code?: string } | null | undefined;
       return {
         scopeLabel: data?.name ?? 'Region',
@@ -68,11 +72,11 @@ async function resolveScope(
     }
     case 'mine':
     case 'department': {
-      const { data } = await supabase
+      const data = primary.mine ?? (await supabase
         .from('mines')
         .select('name, code, region:regions(name, subsidiary:subsidiaries(code))')
         .eq('id', primary.mine_id ?? '')
-        .maybeSingle();
+        .maybeSingle()).data;
       const region = data?.region as
         | { name?: string; subsidiary?: { code?: string } | null }
         | null

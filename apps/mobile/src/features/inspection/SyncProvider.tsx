@@ -34,7 +34,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [authExpired, setAuthExpired] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const wasOnline = useRef(online);
-  const hadSession = useRef(Boolean(session));
+  const userId = session?.user.id;
 
   const refresh = useCallback(async () => {
     try {
@@ -60,18 +60,18 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     wasOnline.current = online;
   }, [online]);
 
-  // signed back in after an expiry -> clear the flag and resume
+  // Switch the status and retry controls to the signed-in account.
   useEffect(() => {
-    const has = Boolean(session);
-    if (has && !hadSession.current) {
+    setSummary(EMPTY);
+    setAuthExpired(false);
+    if (userId) {
       void (async () => {
         await clearAuthExpired();
         await refresh();
         void runSync();
       })();
     }
-    hadSession.current = has;
-  }, [session, refresh]);
+  }, [userId, refresh]);
 
   // periodic retry while work is outstanding
   useEffect(() => {

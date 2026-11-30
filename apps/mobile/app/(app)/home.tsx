@@ -1,331 +1,220 @@
-import { useMemo } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
-import { theme } from '@/lib/theme';
-import { getGreeting } from '@/lib/datetime';
-import { useI18n } from '@/lib/i18n';
-import { useFieldUser } from '@/hooks/useFieldUser';
-import type { IconName } from '@/components/Icon';
-import {
-  Screen,
-  AppText,
-  AppCard,
-  SectionHeader,
-  StatCard,
-  StatusBadge,
-  ConnectivityBadge,
-  Skeleton,
-  SkeletonCard,
-} from '@/components/ui';
+import { useEffect, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import Svg, { Path } from 'react-native-svg';
+import type { CorrectiveActionPriority } from '@coalguard/types';
+import { AppText } from '@/components/ui';
 import { Icon } from '@/components/Icon';
-import { PressableScale } from '@/components/ui/PressableScale';
-import { SyncBadge } from '@/components/inspection/SyncBadge';
-import {
-  ACTIVITY_LABEL,
-  ACTIVITY_TONE,
-  DEMO_DATA_LABEL,
-  DEMO_DATA_NOTICE,
-  DEMO_RECENT_ACTIVITY,
-  DEMO_TODAY_METRICS,
-} from '@/data/demoContent';
+import { useFieldUser } from '@/hooks/useFieldUser';
+import { useConnectivity } from '@/lib/connectivity';
+import { useI18n } from '@/lib/i18n';
+import { theme, type StatusTone } from '@/lib/theme';
+import { useSync } from '@/features/inspection/SyncProvider';
+import { listInspectionsOffline, loadDraftOffline } from '@/features/inspection/offlineRepo';
+import type { InspectionListRow } from '@/features/inspection/repository';
+import { listCorrectiveActions, type CorrectiveActionRow } from '@/features/corrective-actions/repository';
 
-interface QuickAction {
-  key: string;
-  labelKey: string;
-  icon: IconName;
-  href: Href;
-}
-const QUICK_ACTIONS: QuickAction[] = [
-  { key: 'start_inspection', labelKey: 'action.startInspection', icon: 'inspection', href: '/inspection/templates' },
-  { key: 'quick_observation', labelKey: 'obs.quick', icon: 'warning', href: '/observation/quick' },
-  { key: 'report_incident', labelKey: 'action.reportIncident', icon: 'critical', href: '/incident' },
-  { key: 'corrective_actions', labelKey: 'nav.correctiveActions', icon: 'tasks', href: '/corrective-actions' },
-  { key: 'alerts', labelKey: 'tab.alerts', icon: 'alerts', href: '/alerts' },
-];
-
-// Must match the Screen wrapper's horizontal padding.
-const SCREEN_H_PADDING = theme.spacing[5];
-const GRID_GAP = theme.spacing[3];
+const c = theme.color;
+const priority: Record<CorrectiveActionPriority, StatusTone> = {
+  low: 'safe', medium: 'warning', high: 'critical', critical: 'critical',
+};
 
 export default function HomeScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const { t } = useI18n();
-  const user = useFieldUser();
-  const greeting = useMemo(() => getGreeting(), []);
+  const { top } = useSafeAreaInsets();
+  const { userId, mine, refetch, loading, role } = useFieldUser();
+  const { online, resolved } = useConnectivity();
+  const { state, summary, authExpired, syncNow, retryFailed } = useSync();
+  const [revision, setRevision] = useState(0);
+  const [snapshot, setSnapshot] = useState<{
+    userId: string;
+    draft?: InspectionListRow;
+    actions?: CorrectiveActionRow[];
+    actionError?: boolean;
+  }>();
 
-  // Responsive 2-column width, derived from the real viewport (no hardcoded px).
-  const { width } = useWindowDimensions();
-  const quickCardWidth = Math.floor((width - SCREEN_H_PADDING * 2 - GRID_GAP) / 2);
+  useEffect(() => {
+    if (!userId || !isFocused) return;
+    let active = true;
+    if (role === 'FIELD_INSPECTOR') void listInspectionsOffline({ localOnly: resolved && !online, inspectorId: userId }).then(async (rows) => {
+      const draft = rows.find((row) => row.status === 'in_progress');
+      if (active) setSnapshot((prev) => ({
+        ...(prev?.userId === userId ? prev : { userId }),
+        draft,
+      }));
+      if (active && online && draft && draft.itemCount === undefined) {
+        const detail = await loadDraftOffline(draft.id).catch(() => null);
+        if (active && detail?.inspectorId === userId) setSnapshot((prev) => ({
+          ...(prev?.userId === userId ? prev : { userId }),
+          draft: { ...draft, itemCount: detail.items.length, answered: detail.items.filter((item) => item.response).length },
+        }));
+      }
+    }).catch(() => {
+      if (active) setSnapshot((prev) => ({
+        ...(prev?.userId === userId ? prev : { userId }), draft: undefined,
+      }));
+    });
 
-  const startInspection = () => router.push('/inspection/templates');
+    if (online) {
+      void listCorrectiveActions({ assignedToMe: userId }).then((rows) => {
+        if (active) setSnapshot((prev) => ({
+          ...(prev?.userId === userId ? prev : { userId }),
+          actions: rows.filter((row) => row.status !== 'verified' && row.status !== 'closed').slice(0, 2),
+          actionError: false,
+        }));
+      }).catch(() => {
+        if (active) setSnapshot((prev) => ({
+          ...(prev?.userId === userId ? prev : { userId }), actionError: true,
+        }));
+      });
+    }
+    return () => { active = false; };
+  }, [isFocused, online, resolved, revision, role, userId]);
+
+  const current = userId && snapshot?.userId === userId ? snapshot : undefined;
+  const draft = current?.draft;
+  const actions = current?.actions;
+  const total = draft?.itemCount ?? 0;
+  const answered = Math.min(draft?.answered ?? 0, total);
+  const segments = Math.min(total, 16);
+  const offline = resolved && !online;
+  const showSync = offline || state !== 'idle' || authExpired;
+  const syncTitle = authExpired ? 'Sign in to sync' : offline ? 'Offline mode' :
+    state === 'failed' ? 'Sync needs attention' : state === 'syncing' ? 'Syncing' : 'Sync pending';
+  const syncTone = state === 'failed' ? c.status.critical : c.status.warning;
 
   return (
-    <Screen
-      scroll
-      refreshing={user.loading}
-      onRefresh={user.refetch}
-      contentStyle={styles.scrollContent}
-    >
-      {/* ---------- header ---------- */}
-      <View style={styles.headerRow}>
-        <View style={styles.headerText}>
-          <AppText variant="caption" tone="secondary">
-            {greeting}
-          </AppText>
-          {user.loading ? (
-            <Skeleton width="70%" height={28} style={styles.nameSkeleton} />
-          ) : (
-            <AppText variant="title" numberOfLines={1}>
-              {user.displayName}
-            </AppText>
-          )}
-          <AppText variant="caption" tone="secondary" style={styles.role} numberOfLines={1}>
-            {user.roleLabel}
-          </AppText>
-        </View>
-        <View style={styles.headerBadges}>
-          <SyncBadge />
-          <ConnectivityBadge variant="compact" />
-        </View>
-      </View>
-
-      {/* ---------- mine context ---------- */}
-      <AppCard style={styles.contextCard} animateIn>
-        <View style={styles.contextRow}>
-          <View style={styles.contextIcon}>
-            <Icon name="mine" size="sm" color={theme.color.accent} />
-          </View>
-          <View style={styles.contextText}>
-            {user.loading ? (
-              <Skeleton width="55%" height={16} />
-            ) : (
-              <AppText variant="bodyStrong" numberOfLines={1}>
-                {user.mine.mineName}
-              </AppText>
-            )}
-            <AppText variant="caption" tone="secondary" numberOfLines={1}>
-              {user.mine.region} - {user.mine.subsidiary}
-            </AppText>
-          </View>
-          {user.mine.isDemo ? (
-            <StatusBadge label={DEMO_DATA_LABEL} tone="neutral" dot={false} />
-          ) : null}
-        </View>
-        <View style={styles.gpsRow}>
-          <Icon name="location" size="xs" color={theme.color.textSecondary} />
-          <AppText variant="caption" tone="secondary" style={styles.flex}>
-            GPS standby - location capture arrives with the inspection workflow.
-          </AppText>
-        </View>
-      </AppCard>
-
-      {user.error ? (
-        <PressableScale
-          onPress={user.refetch}
-          style={styles.retryRow}
-          accessibilityRole="button"
-          accessibilityLabel="Retry loading profile"
-        >
-          <Icon name="sync" size="xs" color={theme.color.status.warning.text} />
-          <AppText variant="caption" color={theme.color.status.warning.text} style={styles.flex}>
-            Couldn&apos;t refresh your profile. Tap to try again.
-          </AppText>
-        </PressableScale>
-      ) : null}
-
-      {/* ---------- hero: start inspection ---------- */}
-      <PressableScale
-        onPress={startInspection}
-        accessibilityRole="button"
-        accessibilityLabel="Start inspection"
-        style={styles.heroWrap}
-      >
-        <AppCard raised accent={theme.color.accent} style={styles.hero} animateIn>
-          <View style={styles.heroIcon}>
-            <Icon name="inspection" size="lg" color={theme.color.accent} />
-          </View>
-          <AppText variant="heading">Start Inspection</AppText>
-          <AppText variant="body" tone="secondary" style={styles.heroText}>
-            Guided checklist, observations, AI risk analysis and sign-off.
-          </AppText>
-          <View style={styles.heroCta}>
-            <AppText variant="label" color={theme.color.accent}>
-              Choose a template
-            </AppText>
-            <Icon name="chevronRight" size="sm" color={theme.color.accent} />
-          </View>
-        </AppCard>
-      </PressableScale>
-
-      {/* ---------- quick actions ---------- */}
-      <View style={styles.section}>
-        <SectionHeader title={t('home.quickActions')} />
-        <View style={styles.grid}>
-          {QUICK_ACTIONS.map((action) => (
-            <AppCard
-              key={action.key}
-              containerStyle={{ width: quickCardWidth }}
-              style={styles.quickCard}
-              padded={false}
-              onPress={() => router.push(action.href)}
-              accessibilityLabel={t(action.labelKey)}
-            >
-              <View style={styles.quickIcon}>
-                <Icon name={action.icon} size="sm" color={theme.color.textPrimary} />
-              </View>
-              <AppText variant="bodyStrong" style={styles.quickLabel} numberOfLines={2}>
-                {t(action.labelKey)}
-              </AppText>
-            </AppCard>
-          ))}
-        </View>
-      </View>
-
-      {/* ---------- today's activity ---------- */}
-      <View style={styles.section}>
-        <SectionHeader
-          title="Today's Activity"
-          trailing={<StatusBadge label={DEMO_DATA_LABEL} tone="neutral" dot={false} />}
-        />
-        {user.loading ? (
-          <View style={styles.metricRow}>
-            {[0, 1, 2].map((i) => (
-              <SkeletonCard key={i} lines={1} style={styles.metricSkeleton} />
+    <ScrollView style={styles.screen} contentContainerStyle={styles.scrollContent}
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { refetch(); setRevision((value) => value + 1); }} />}>
+      {isFocused ? <StatusBar style="light" /> : null}
+      <View style={[styles.masthead, { paddingTop: top + 16 }]}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg width="100%" height="100%" viewBox="0 0 420 116" preserveAspectRatio="xMidYMid slice">
+            {Array.from({ length: 9 }, (_, i) => (
+              <Path key={i} d={`M -32 ${24 + i * 12} C 67 ${146 + i * 7}, 121 ${-54 + i * 14}, 222 ${11 + i * 11} S 355 ${121 + i * 9}, 452 ${6 + i * 11}`}
+                stroke={i % 3 === 0 ? '#9ba876' : '#5f936c'} strokeOpacity={0.55} strokeWidth={0.7} fill="none" />
             ))}
-          </View>
-        ) : (
-          <View style={styles.metricRow}>
-            {DEMO_TODAY_METRICS.map((m) => (
-              <StatCard key={m.key} value={m.value} label={m.label} icon={m.icon} tone={m.tone} />
-            ))}
-          </View>
-        )}
+          </Svg>
+        </View>
+        <AppText variant="title" color={c.textInverse} style={styles.wordmark}>MineX Field</AppText>
+        <View style={styles.mine}>
+          <Icon name="mine" size="sm" color={c.textInverse} />
+          <AppText variant="caption" color={c.textInverse} numberOfLines={2} style={styles.mineLabel}>{mine.mineName}</AppText>
+        </View>
       </View>
 
-      {/* ---------- recent activity ---------- */}
-      <View style={styles.section}>
-        <SectionHeader title="Recent Activity" />
-        <AppCard padded={false} animateIn>
-          {DEMO_RECENT_ACTIVITY.map((item, i) => (
-            <View key={item.id} style={[styles.activityRow, i > 0 ? styles.rowDivider : null]}>
-              <View style={styles.activityIcon}>
-                <Icon name={item.icon} size="sm" color={theme.color.textSecondary} />
-              </View>
-              <View style={styles.activityText}>
-                <AppText variant="bodyStrong" numberOfLines={1}>
-                  {item.title}
-                </AppText>
-                <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                  {item.location} - {item.time}
-                </AppText>
-              </View>
-              <StatusBadge label={ACTIVITY_LABEL[item.status]} tone={ACTIVITY_TONE[item.status]} />
+      <View style={styles.content}>
+        {showSync ? (
+          <Pressable disabled={offline || state === 'syncing' || authExpired}
+            onPress={() => { void (state === 'failed' ? retryFailed() : syncNow()); }}
+            accessibilityRole="button" style={[styles.sync, { backgroundColor: syncTone.tint, borderColor: syncTone.solid }]}>
+            <View style={styles.syncIcon}><Icon name={offline ? 'offline' : 'sync'} size="lg" color={syncTone.text} /></View>
+            <View style={styles.flex}>
+              <AppText variant="subheading">{syncTitle}</AppText>
+              <AppText variant="caption">
+                {summary.failed > 0 ? `${summary.failed} failed · Tap to retry` :
+                  `${summary.total} ${summary.total === 1 ? 'record' : 'records'} queued`}
+              </AppText>
             </View>
-          ))}
-        </AppCard>
-      </View>
+          </Pressable>
+        ) : null}
 
-      <AppText variant="caption" tone="secondary" style={styles.notice}>
-        {DEMO_DATA_NOTICE}
-      </AppText>
-    </Screen>
+        {role === 'FIELD_INSPECTOR' ? <>
+        <AppText accessibilityRole="header" style={styles.heading}>{t('tab.inspections')}</AppText>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/inspection/templates')} style={({ pressed }) => [styles.button, styles.primary, pressed && styles.pressed]}>
+          <Icon name="inspection" size="lg" color={c.textInverse} />
+          <AppText variant="subheading" color={c.textInverse}>{t('action.startInspection')}</AppText>
+        </Pressable>
+        </> : null}
+        <Pressable accessibilityRole="button" onPress={() => router.push('/observation/quick')} style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
+          <Icon name="camera" size="lg" color={c.brand} />
+          <AppText variant="subheading" color={c.brand}>{t('obs.quick')}</AppText>
+        </Pressable>
+
+        {role === 'FIELD_INSPECTOR' && draft ? (
+          <View style={styles.draft}>
+            <View style={styles.row}>
+              <View style={styles.rowIcon}><Icon name="inspection" size="lg" color={c.brand} /></View>
+              <View style={styles.flex}>
+                <AppText variant="subheading">{draft.templateName ?? draft.title}</AppText>
+                {total > 0 ? (
+                  <>
+                    <AppText variant="caption" tone="secondary">{answered} of {total} checks</AppText>
+                    <View style={styles.segments} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: answered }}>
+                      {Array.from({ length: segments }, (_, i) => (
+                        <View key={i} style={[styles.segment, i < Math.round(answered / total * segments) && styles.segmentFilled]} />
+                      ))}
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => router.push(`/inspection/${draft.id}/checklist`)} style={({ pressed }) => [styles.resume, pressed && styles.pressed]}>
+              <AppText variant="bodyStrong" color={c.brand}>Resume inspection</AppText>
+              <Icon name="chevronRight" color={c.brand} />
+            </Pressable>
+          </View>
+        ) : null}
+
+        <AppText accessibilityRole="header" style={styles.heading}>Assigned actions</AppText>
+        {actions?.length ? actions.map((action) => {
+          const tone = c.status[priority[action.priority]];
+          return (
+            <Pressable accessibilityRole="button" key={action.id} onPress={() => router.push(`/corrective-actions/${action.id}`)} style={({ pressed }) => [styles.row, styles.action, pressed && styles.pressed]}>
+              <View style={styles.rowIcon}><Icon name={action.priority === 'critical' || action.priority === 'high' ? 'scope' : 'equipment'} size="lg" color={tone.text} /></View>
+              <View style={styles.flex}>
+                <AppText variant="bodyStrong">{action.title}</AppText>
+                <View style={styles.metadata}>
+                  <AppText variant="caption" color={tone.text} style={[styles.priority, { backgroundColor: tone.tint }]}>{action.priority} priority</AppText>
+                  {action.mineName ? <AppText variant="caption" tone="secondary">{action.mineName}</AppText> : null}
+                </View>
+              </View>
+              <Icon name="chevronRight" color={c.textSecondary} />
+            </Pressable>
+          );
+        }) : <AppText variant="caption" tone="secondary" accessibilityLiveRegion="polite">{offline ? 'Connect to load assigned actions.' : current?.actionError ? 'Could not load actions. Pull down to retry.' : actions ? 'No open actions assigned to you.' : 'Loading assigned actions…'}</AppText>}
+
+        <View style={styles.utility}>
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/incident/report', params: { urgent: '1' } })} style={styles.utilityLink}><AppText variant="bodyStrong" color={c.status.critical.text}>Urgent report</AppText></Pressable>
+          {(role === 'FIELD_INSPECTOR' || role === 'WORKER') ? <Pressable accessibilityRole="button" onPress={() => router.push('/field-services')} style={styles.utilityLink}><AppText variant="caption" color={c.brand}>My attendance & complaints</AppText></Pressable> : null}
+          <Pressable accessibilityRole="button" onPress={() => router.push('/incident')} style={styles.utilityLink}><AppText variant="caption" color={c.brand}>{t('action.reportIncident')}</AppText></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/alerts')} style={styles.utilityLink}><AppText variant="caption" color={c.brand}>{t('tab.alerts')}</AppText></Pressable>
+        </View>
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  scrollContent: { paddingBottom: theme.spacing[10] },
-
-  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing[3] },
-  headerBadges: { alignItems: 'flex-end', gap: theme.spacing[1] },
-  headerText: { flex: 1, minWidth: 0 },
-  nameSkeleton: { marginTop: 6 },
-  role: { marginTop: 4 },
-
-  contextCard: { marginTop: theme.spacing[5], gap: theme.spacing[3] },
-  contextRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[3] },
-  contextText: { flex: 1, minWidth: 0 },
-  contextIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.color.status.warning.tint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gpsRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: theme.spacing[2],
-    borderTopWidth: 1,
-    borderTopColor: theme.color.hairline,
-    paddingTop: theme.spacing[3],
-  },
-
-  retryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing[2],
-    marginTop: theme.spacing[3],
-    padding: theme.spacing[3],
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.color.status.warning.tint,
-  },
-
-  heroWrap: { marginTop: theme.spacing[5] },
-  hero: { gap: theme.spacing[2], paddingLeft: theme.spacing[5] },
-  heroIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.color.status.warning.tint,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: theme.spacing[1],
-  },
-  heroText: { marginBottom: theme.spacing[1] },
-  heroCta: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[1] },
-
-  section: { marginTop: theme.spacing[8] },
-
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP },
-  quickCard: {
-    minHeight: 112,
-    paddingVertical: theme.spacing[4],
-    paddingHorizontal: theme.spacing[2],
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: theme.spacing[2],
-  },
-  quickIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.color.surfaceRaised,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  quickLabel: { width: '100%', textAlign: 'center', lineHeight: 20 },
-
-  metricRow: { flexDirection: 'row', gap: theme.spacing[3] },
-  metricSkeleton: { flex: 1, minWidth: 0 },
-
-  activityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing[3],
-    padding: theme.spacing[4],
-  },
-  rowDivider: { borderTopWidth: 1, borderTopColor: theme.color.hairline },
-  activityText: { flex: 1, minWidth: 0 },
-  activityIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.surfaceRaised,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  notice: { marginTop: theme.spacing[6] },
+  screen: { flex: 1, backgroundColor: c.background },
+  scrollContent: { flexGrow: 1 },
+  masthead: { backgroundColor: c.hero, minHeight: 96, overflow: 'hidden', paddingHorizontal: 16, paddingBottom: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 },
+  wordmark: { letterSpacing: -0.8, flexShrink: 0 },
+  mine: { flexDirection: 'row', alignItems: 'center', gap: 7, borderColor: '#b8c7b2', borderWidth: 1, borderRadius: 7, padding: 8, maxWidth: '100%', flexShrink: 1 },
+  mineLabel: { flexShrink: 1, fontWeight: '700' },
+  content: { paddingHorizontal: 14, paddingTop: 15, paddingBottom: 20, gap: 13, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  sync: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  syncIcon: { paddingRight: 10, borderRightWidth: 1, borderRightColor: c.status.warning.solid },
+  flex: { flex: 1, minWidth: 0 },
+  heading: { fontSize: 26, fontWeight: '800', letterSpacing: -0.7, marginTop: 5 },
+  button: { minHeight: 50, borderRadius: 10, borderWidth: 1, borderColor: c.brand, paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', gap: 11, justifyContent: 'center', alignItems: 'center' },
+  primary: { backgroundColor: c.brand, minHeight: 55 },
+  pressed: { opacity: 0.72 },
+  draft: { borderWidth: 1, borderColor: c.borderStrong, borderRadius: 10, marginTop: 6, paddingHorizontal: 13 },
+  row: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12 },
+  rowIcon: { width: 45, minHeight: 43, justifyContent: 'center', borderRightWidth: 1, borderRightColor: c.border, flexShrink: 0 },
+  segments: { flexDirection: 'row', gap: 3, marginTop: 10 },
+  segment: { flex: 1, height: 12, borderRadius: 3, backgroundColor: c.border },
+  segmentFilled: { backgroundColor: c.brand },
+  resume: { flexDirection: 'row', minHeight: 48, gap: 8, justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: c.border },
+  action: { borderBottomWidth: 1, borderBottomColor: c.border },
+  metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 5 },
+  priority: { textTransform: 'capitalize', paddingHorizontal: 7, paddingVertical: 1, borderRadius: 7, fontWeight: '600' },
+  utility: { flexDirection: 'row', flexWrap: 'wrap', gap: 20 },
+  utilityLink: { minHeight: 44, justifyContent: 'center' },
 });

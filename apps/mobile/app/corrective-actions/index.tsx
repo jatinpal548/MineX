@@ -7,6 +7,7 @@ import { theme, type StatusTone } from '@/lib/theme';
 import { useI18n } from '@/lib/i18n';
 import { useFieldUser } from '@/hooks/useFieldUser';
 import { getOnline } from '@/lib/connectivity';
+import { supabase } from '@/lib/supabase';
 import {
   AppHeader,
   AppText,
@@ -17,6 +18,7 @@ import {
   SkeletonCard,
 } from '@/components/ui';
 import { Icon } from '@/components/Icon';
+import { WorkOffers } from '@/components/WorkOffers';
 import {
   listCorrectiveActions,
   summarise,
@@ -78,7 +80,7 @@ function dueText(row: CorrectiveActionRow, t: (k: string, p?: Record<string, str
   return null;
 }
 
-export default function CorrectiveActionsScreen() {
+export function CorrectiveActionsScreen({ showBack }: { showBack: boolean }) {
   const router = useRouter();
   const { t } = useI18n();
   const user = useFieldUser();
@@ -112,7 +114,12 @@ export default function CorrectiveActionsScreen() {
   useFocusEffect(
     useCallback(() => {
       void load();
-    }, [load]),
+      if (!user.userId) return;
+      const channel = supabase.channel(`assigned-actions-${user.userId}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.userId}` }, () => { void load(); })
+        .subscribe();
+      return () => { void supabase.removeChannel(channel); };
+    }, [load, user.userId]),
   );
 
   const summary = rows ? summarise(rows) : null;
@@ -120,7 +127,7 @@ export default function CorrectiveActionsScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.headerWrap}>
-        <AppHeader title={t('nav.correctiveActions')} showBack />
+        <AppHeader title={t('nav.correctiveActions')} showBack={showBack} />
       </View>
 
       {rows === null && !error && !offline ? (
@@ -145,6 +152,7 @@ export default function CorrectiveActionsScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={theme.color.textSecondary} />
           }
         >
+          {user.userId ? <WorkOffers key={user.userId} userId={user.userId} onAccepted={() => { void load(); }} /> : null}
           {summary ? <Summary s={summary} /> : null}
 
           {(rows ?? []).length === 0 ? (
@@ -218,6 +226,10 @@ export default function CorrectiveActionsScreen() {
       )}
     </SafeAreaView>
   );
+}
+
+export default function CorrectiveActionsRoute() {
+  return <CorrectiveActionsScreen showBack />;
 }
 
 const styles = StyleSheet.create({

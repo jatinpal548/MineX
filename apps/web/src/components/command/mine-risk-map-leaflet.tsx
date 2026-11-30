@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
-import type { CircleMarker as LeafletCircleMarker } from 'leaflet';
+import { MapContainer, TileLayer, CircleMarker, Marker, Popup, ZoomControl, useMap } from 'react-leaflet';
+import { divIcon, type CircleMarker as LeafletCircleMarker, type Marker as LeafletMarker } from 'leaflet';
 import { Map as MapIcon, MapPinOff } from 'lucide-react';
 import type { RiskMapPoint } from '@/lib/data/risk-map';
 import type { MineRiskMapProps } from './mine-risk-map';
@@ -17,6 +17,26 @@ const RISK_COLOR: Record<RiskMapPoint['risk'], string> = {
 };
 
 type Props = MineRiskMapProps;
+type PopupMarker = LeafletCircleMarker | LeafletMarker;
+
+const SURVEY_MARKERS = {
+  critical: ['polygon', '12,1 23,12 12,23 1,12', '#b44230'],
+  high: ['polygon', '12,2 23,22 1,22', '#db891c'],
+  medium: ['circle', '', '#ceb554'],
+  low: ['circle', '', '#6b9b51'],
+} as const;
+
+const surveyIcon = (risk: RiskMapPoint['risk']) => {
+  const [tag, points, fill] = SURVEY_MARKERS[risk];
+  const shape = tag === 'circle' ? '<circle cx="12" cy="12" r="9"' : `<polygon points="${points}"`;
+  return divIcon({
+    className: 'cg-survey-marker',
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+    popupAnchor: [0, -12],
+    html: `<svg viewBox="0 0 24 24" aria-hidden="true">${shape} fill="${fill}" stroke="#fff8e9" stroke-width="1.7"/></svg>`,
+  });
+};
 
 /** Pans to / opens the focused marker once the map is ready. */
 function FocusController({
@@ -26,7 +46,7 @@ function FocusController({
 }: {
   points: RiskMapPoint[];
   focusId?: string;
-  markerRefs: React.MutableRefObject<Record<string, LeafletCircleMarker | null>>;
+  markerRefs: React.MutableRefObject<Record<string, PopupMarker | null>>;
 }) {
   const map = useMap();
   useEffect(() => {
@@ -46,21 +66,24 @@ export default function MineRiskMapLeaflet({
   height = 420,
   zoom = 14,
   compact = false,
+  survey = false,
   focusId,
 }: Props) {
   const [mounted, setMounted] = useState(false);
   // a fresh instance key per mount so Leaflet never re-inits an existing container
   const instanceKey = useRef(`map-${Math.random().toString(36).slice(2)}`).current;
   const [tileFailures, setTileFailures] = useState(0);
-  const markerRefs = useRef<Record<string, LeafletCircleMarker | null>>({});
+  const [useBaseTiles, setUseBaseTiles] = useState(false);
+  const markerRefs = useRef<Record<string, PopupMarker | null>>({});
 
   // react-leaflet touches `window`; only render the map after hydration.
   useEffect(() => setMounted(true), []);
 
   const failed = tileFailures >= 6;
+  const useTerrain = survey && !useBaseTiles;
 
   const bounds = useMemo(() => {
-    if (points.length === 0) return null;
+    if (points.length < 2) return null;
     const lats = points.map((p) => p.lat);
     const lngs = points.map((p) => p.lng);
     return [
@@ -88,41 +111,37 @@ export default function MineRiskMapLeaflet({
     >
       {mounted ? (
         <MapContainer
+          className={survey ? 'cg-survey' : undefined}
           key={instanceKey}
-          center={[center.lat, center.lng]}
+          center={points.length === 1 && points[0] ? [points[0].lat, points[0].lng] : [center.lat, center.lng]}
           zoom={zoom}
-          scrollWheelZoom
-          zoomControl
+          scrollWheelZoom={!survey}
+          zoomControl={!survey}
           dragging
           doubleClickZoom
           bounds={bounds ?? undefined}
           boundsOptions={{ padding: [40, 40], maxZoom: 16 }}
-          style={{ height: '100%', width: '100%', background: '#111827' }}
+          style={{ height: '100%', width: '100%', background: survey ? '#0d3424' : '#111827' }}
         >
+          {survey ? <ZoomControl position="bottomright" /> : null}
           <TileLayer
-            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            key={useTerrain ? 'terrain' : 'base'}
+            url={useTerrain ? 'https://tile.opentopomap.org/{z}/{x}/{y}.png' : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'}
+            attribution={useTerrain
+              ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM | <a href="https://opentopomap.org/">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA</a>)'
+              : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}
             maxZoom={19}
-            eventHandlers={{ tileerror: () => setTileFailures((n) => n + 1) }}
+            maxNativeZoom={useTerrain ? 17 : 19}
+            eventHandlers={{ tileerror: () => {
+              if (useTerrain) setUseBaseTiles(true);
+              else setTileFailures((n) => n + 1);
+            } }}
             // tint the light OSM tiles toward the command-centre dark theme
-            className="cg-dark-tiles"
+            className={survey ? 'cg-survey-tiles' : 'cg-dark-tiles'}
           />
 
-          {points.map((p) => (
-            <CircleMarker
-              key={p.id}
-              center={[p.lat, p.lng]}
-              radius={compact ? 7 : 9}
-              pathOptions={{
-                color: '#ffffff',
-                weight: 2,
-                fillColor: RISK_COLOR[p.risk],
-                fillOpacity: 1,
-              }}
-              ref={(m) => {
-                markerRefs.current[p.id] = m;
-              }}
-            >
+          {points.map((p) => {
+            const popup = (
               <Popup>
                 <div className="min-w-[200px] space-y-1">
                   <p
@@ -161,8 +180,16 @@ export default function MineRiskMapLeaflet({
                   </Link>
                 </div>
               </Popup>
-            </CircleMarker>
-          ))}
+            );
+            return survey ? (
+              <Marker key={p.id} position={[p.lat, p.lng]} icon={surveyIcon(p.risk)} title={`${p.risk} risk: ${p.title}`}
+                ref={(marker) => { markerRefs.current[p.id] = marker; }}>{popup}</Marker>
+            ) : (
+              <CircleMarker key={p.id} center={[p.lat, p.lng]} radius={compact ? 7 : 9}
+                pathOptions={{ color: '#ffffff', weight: 2, fillColor: RISK_COLOR[p.risk], fillOpacity: 1 }}
+                ref={(marker) => { markerRefs.current[p.id] = marker; }}>{popup}</CircleMarker>
+            );
+          })}
 
           <FocusController points={points} focusId={focusId} markerRefs={markerRefs} />
         </MapContainer>

@@ -91,6 +91,12 @@ export interface Profile extends BaseRow {
   employee_code: string | null;
   avatar_url: string | null;
   is_active: boolean;
+  /** TOTP-based two-factor authentication (free tier). */
+  mfa_enabled: boolean;
+  /** Base32-encoded TOTP secret (RFC 6238). */
+  mfa_secret: string | null;
+  /** One-time-use backup codes used when the authenticator app is unavailable. */
+  mfa_backup_codes: string[] | null;
 }
 
 export interface RoleAssignment extends BaseRow {

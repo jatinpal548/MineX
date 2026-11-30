@@ -17,11 +17,29 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'coalguard-offline.db';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 const MIGRATIONS: Record<number, string> = {
+  2: `
+    ALTER TABLE sync_queue ADD COLUMN owner_id TEXT;
+    UPDATE sync_queue AS q SET owner_id = coalesce(
+      nullif(json_extract(args, '$.inspectorId'), ''),
+      nullif(json_extract(args, '$.draft.inspectorId'), ''),
+      nullif(json_extract(args, '$.draft.reportedBy'), ''),
+      nullif(json_extract(args, '$.uploadedBy'), ''),
+      nullif(json_extract(args, '$.raisedBy'), ''),
+      nullif(json_extract(args, '$.requestedBy'), ''),
+      (SELECT json_extract(payload, '$.inspectorId') FROM records
+       WHERE kind = 'inspection' AND id = q.inspection_id)
+    );
+    UPDATE sync_queue AS q SET owner_id = (
+      SELECT min(s.owner_id) FROM sync_queue s WHERE s.inspection_id = q.inspection_id
+      HAVING count(DISTINCT s.owner_id) = 1
+    ) WHERE owner_id IS NULL;
+    CREATE INDEX idx_queue_owner ON sync_queue (owner_id, status, seq);
+  `,
   1: `
     CREATE TABLE IF NOT EXISTS records (
       kind          TEXT NOT NULL,

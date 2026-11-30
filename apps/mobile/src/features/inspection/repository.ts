@@ -162,7 +162,7 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
   const { data: insp, error: iErr } = await supabase
     .from('inspections')
     .select(
-      'id, title, status, template_id, mine_id, inspector_id, started_at, submitted_at, overall_risk, inspection_templates(name)',
+      'id, title, status, template_id, mine_id, inspector_id, started_at, submitted_at, overall_risk, gps_latitude, gps_longitude, inspection_templates(name)',
     )
     .eq('id', inspectionId)
     .maybeSingle();
@@ -196,16 +196,16 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
 
   const saved = (savedRes.data ?? []) as Record<string, unknown>[];
   const byChecklistId = new Map<string, Record<string, unknown>>();
-  const legacy: Record<string, unknown>[] = [];
   for (const s of saved) {
     const cid = s.checklist_item_id as string | null;
     if (cid) byChecklistId.set(cid, s);
-    else legacy.push(s);
   }
 
   const blueprint = (blueprintRes.data ?? []) as Record<string, unknown>[];
+  const used = new Set<string>();
   const items: DraftChecklistItem[] = blueprint.map((b) => {
     const existing = byChecklistId.get(b.id as string);
+    if (existing) used.add(existing.id as string);
     return {
       id: (existing?.id as string) ?? newId(),
       checklistItemId: b.id as string,
@@ -219,6 +219,23 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
       observationId: null,
     };
   });
+  for (const row of saved) {
+    const id = row.id as string;
+    if (used.has(id)) continue;
+    items.push({
+      id,
+      checklistItemId: (row.checklist_item_id as string | null) ?? null,
+      section: (row.section as string) ?? 'General',
+      prompt: row.prompt as string,
+      guidance: null,
+      isMandatory: false,
+      sortOrder: (row.sort_order as number) ?? 0,
+      response: (row.response as DraftChecklistItem['response']) ?? null,
+      notes: (row.notes as string) ?? '',
+      observationId: null,
+    });
+  }
+  items.sort((a, b) => a.sortOrder - b.sortOrder);
 
   const obsRows = (obsRes.data ?? []) as Record<string, unknown>[];
 
@@ -274,6 +291,9 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
   return {
     id: insp.id as string,
     title: insp.title as string,
+    coords: typeof insp.gps_latitude === 'number' && typeof insp.gps_longitude === 'number'
+      ? { latitude: insp.gps_latitude, longitude: insp.gps_longitude }
+      : null,
     status: insp.status as InspectionDraft['status'],
     templateId,
     templateName:
@@ -470,7 +490,11 @@ export async function createCorrectiveAction(args: {
 /* ------------------------------- submit --------------------------- */
 
 export async function submitInspection(draft: InspectionDraft): Promise<InspectionDraft> {
-  if (draft.status === 'submitted') return draft;
+  const { data: current, error: readError } = await supabase.from('inspections')
+    .select('status, submitted_at').eq('id', draft.id).single();
+  if (readError) fail('Could not check the inspection status.', readError);
+  if (current?.submitted_at) return { ...draft, status: 'submitted', submittedAt: current.submitted_at };
+  if (current?.status !== 'in_progress') throw new Error('This inspection is no longer an active draft.');
 
   // 1. flush any unsaved checklist answers first (safe to retry)
   await saveResponses(draft.id, draft.items);
@@ -483,7 +507,7 @@ export async function submitInspection(draft: InspectionDraft): Promise<Inspecti
     `${draft.observations.length} observation(s) raised.`;
 
   // 3. finalise the inspection row
-  const { error } = await supabase
+  const { data: submitted, error } = await supabase
     .from('inspections')
     .update({
       status: 'submitted',
@@ -492,7 +516,7 @@ export async function submitInspection(draft: InspectionDraft): Promise<Inspecti
       summary,
     })
     .eq('id', draft.id)
-    .eq('status', 'in_progress'); // guard: never re-submit
+    .eq('status', 'in_progress').select('submitted_at').single();
   if (error) fail('Could not submit the inspection. Your answers are saved - try again.', error);
 
   // 4. flag high/critical observations as needing action (best-effort)
@@ -506,7 +530,7 @@ export async function submitInspection(draft: InspectionDraft): Promise<Inspecti
   return {
     ...draft,
     status: 'submitted',
-    submittedAt: new Date().toISOString(),
+    submittedAt: submitted?.submitted_at ?? null,
     overallRisk: overall,
   };
 }
@@ -558,8 +582,8 @@ export interface InspectionListRow {
   hasLocation?: boolean;
 }
 
-export async function fetchInspectionList(): Promise<InspectionListRow[]> {
-  const { data, error } = await supabase
+export async function fetchInspectionList(inspectorId?: string): Promise<InspectionListRow[]> {
+  const query = supabase
     .from('inspections')
     .select(
       'id, title, status, overall_risk, created_at, submitted_at, inspection_templates(name), observations(count)',
@@ -567,6 +591,7 @@ export async function fetchInspectionList(): Promise<InspectionListRow[]> {
     .neq('status', 'cancelled')
     .order('created_at', { ascending: false })
     .limit(50);
+  const { data, error } = await (inspectorId ? query.eq('inspector_id', inspectorId) : query);
   if (error) fail('Could not load inspections.', error);
 
   return (data ?? []).map((row: Record<string, unknown>) => ({

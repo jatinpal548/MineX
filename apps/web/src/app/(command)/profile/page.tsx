@@ -23,7 +23,7 @@ export default async function ProfilePage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title="Identity" className="lg:col-span-1">
           <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 place-items-center rounded-full bg-graphite-800 text-sm font-bold text-white">
+            <span className="grid h-12 w-12 place-items-center rounded-full bg-gradient-to-br from-accent-400 to-accent-700 text-sm font-bold text-graphite-950">
               {initialsOf(name)}
             </span>
             <div className="min-w-0">

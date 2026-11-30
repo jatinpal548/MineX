@@ -39,6 +39,7 @@
  *   npm run demo:reset      (or)      node supabase/seed/demo-seed.mjs
  */
 import https from 'node:https';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +66,6 @@ function loadEnv() {
   }
   return { url, key };
 }
-const { url: BASE, key: SRK } = loadEnv();
 
 /* ---- constants ---------------------------------------------------------- */
 const MINE = 'edd08192-eebe-4d2a-a34a-cc9484300742'; // Jayant OC (Demo)
@@ -83,9 +83,19 @@ const CA1 = 'a4000000-0000-4000-8000-000000000001';
 const CA2 = 'a4000000-0000-4000-8000-000000000002';
 const AI1 = 'a5000000-0000-4000-8000-000000000001'; // deterministic AI analysis -> OBS1
 const AI2 = 'a5000000-0000-4000-8000-000000000002'; // deterministic AI analysis -> OBS2
-/** The ONLY demo login accounts. Any other *@coalguard.demo auth user with no
- *  role assignment is a stray and is removed by purgeStrayUsers(). */
-const DEMO_EMAILS = ['manager.jayant@coalguard.demo', 'inspector.jayant@coalguard.demo'];
+const DEMO_ACCOUNTS = [
+  ['manager', 'Priya Sharma', 'JYT-MGR-01', 'MINE_MANAGER'],
+  ['inspector', 'Ravi Kumar', 'JYT-INS-01', 'FIELD_INSPECTOR'],
+  ['worker1', 'Amit Verma', 'JYT-WRK-01', 'WORKER'],
+  ['worker2', 'Neha Singh', 'JYT-WRK-02', 'WORKER'],
+  ['maintenance', 'Karan Mehta', 'JYT-MNT-01', 'MAINTENANCE_OFFICER'],
+  ['safety', 'Ananya Rao', 'JYT-SAF-01', 'SAFETY_OFFICER'],
+  ['contractor', 'Vikram Das', 'JYT-CTR-01', 'CONTRACTOR'],
+  ['hr', 'Meera Joshi', 'JYT-HR-01', 'HR_OFFICER'],
+].map(([name, fullName, code, role]) => ({
+  name, email: `${name}.jayant@coalguard.demo`, fullName, code, role,
+}));
+const DEMO_EMAILS = DEMO_ACCOUNTS.map(({ email }) => email);
 const P1 = `${MINE}/${INSP1}/${OBS1}/${EV1}.jpg`;
 const P2 = `${MINE}/${INSP2}/${OBS2}/${EV2}.jpg`;
 const IMG1 = path.resolve(HERE, 'assets/east-highwall.jpg');
@@ -109,6 +119,7 @@ function rq(p, { m = 'GET', body = null, bin = null, extra = {} } = {}) {
       x.on('end', () => res({ s: x.statusCode, b: d, cr: x.headers['content-range'] }));
     });
     r.on('error', rej);
+    r.setTimeout(15_000, () => r.destroy(new Error(`${m} ${p.split('?')[0]} timed out`)));
     r.end(payload ?? undefined);
   });
 }
@@ -121,34 +132,64 @@ const jlen = (s) => { try { return JSON.parse(s).length; } catch { return `?(${s
 const count = async (t) => (await rq(`/rest/v1/${t}?select=id`, { extra: { Prefer: 'count=exact', Range: '0-0' } })).cr;
 
 /* ---- 1. users + roles ---------------------------------------------------- */
-async function ensureUsers() {
-  const list = JSON.parse((await rq('/auth/v1/admin/users?per_page=200')).b).users || [];
-  const ensure = async (email, fullName, code, role) => {
-    let u = list.find((x) => x.email === email);
-    if (!u) {
-      const c = await rq('/auth/v1/admin/users', { m: 'POST', body: { email, password: 'Coalguard#123', email_confirm: true } });
-      u = JSON.parse(c.b);
-      console.log(`  created ${email} (${c.s})`);
+async function checkedRequest(endpoint, options) {
+  const result = await rq(endpoint, options);
+  if (result.s < 200 || result.s >= 300) {
+    throw new Error(`${options?.m ?? 'GET'} ${endpoint.split('?')[0]} failed (HTTP ${result.s})`);
+  }
+  return result.b ? JSON.parse(result.b) : null;
+}
+
+async function ensureUsers(mineId, accounts = DEMO_ACCOUNTS) {
+  const users = new Map();
+  const perPage = 200;
+  for (let page = 1; ; page++) {
+    const { users: batch } = await checkedRequest(`/auth/v1/admin/users?page=${page}&per_page=${perPage}`);
+    for (const user of batch) users.set(user.email?.toLowerCase(), user.id);
+    if (batch.length < perPage || accounts.every(({ email }) => users.has(email))) break;
+  }
+
+  const active = (assignment) => (!assignment.valid_from || Date.parse(assignment.valid_from) <= now)
+    && (!assignment.valid_to || Date.parse(assignment.valid_to) > now);
+  const ids = {};
+
+  for (const { name, email, fullName, code, role } of accounts) {
+    let id = users.get(email);
+    if (!id) {
+      const password = name === 'manager' || name === 'inspector'
+        ? 'Coalguard#123'
+        : `Mx!${randomBytes(15).toString('base64url')}`;
+      ({ id } = await checkedRequest('/auth/v1/admin/users', {
+        m: 'POST', body: { email, password, email_confirm: true },
+      }));
+      console.log(`  Created ${email} with temporary password ${password}`);
     }
-    // only fill in a name/code when the profile row is still blank - never
-    // overwrite a name that already exists on the live project.
-    const cur = JSON.parse((await rq(`/rest/v1/profiles?id=eq.${u.id}&select=full_name,employee_code`)).b)[0] || {};
-    const patch = { email };
-    if (!cur.full_name) patch.full_name = fullName;
-    if (!cur.employee_code) patch.employee_code = code;
-    await rq(`/rest/v1/profiles?id=eq.${u.id}`, { m: 'PATCH', body: patch });
-    const ras = JSON.parse((await rq(`/rest/v1/role_assignments?profile_id=eq.${u.id}&select=role,mine_id`)).b);
-    if (!ras.some((r) => r.role === role && r.mine_id === MINE)) {
-      await rq('/rest/v1/role_assignments', {
-        m: 'POST', extra: { Prefer: 'return=minimal' },
-        body: { profile_id: u.id, role, scope_level: 'mine', mine_id: MINE, is_primary: true },
+
+    const profiles = await checkedRequest(`/rest/v1/profiles?id=eq.${id}&select=full_name,employee_code`);
+    const profile = profiles[0];
+    if (!profile) throw new Error(`Profile missing for ${email}`);
+    const patch = {};
+    if (!profile.full_name) patch.full_name = fullName;
+    if (!profile.employee_code) patch.employee_code = code;
+    if (Object.keys(patch).length) {
+      await checkedRequest(`/rest/v1/profiles?id=eq.${id}`, { m: 'PATCH', body: patch });
+    }
+
+    const assignments = await checkedRequest(
+      `/rest/v1/role_assignments?profile_id=eq.${id}&select=role,mine_id,is_primary,valid_from,valid_to`,
+    );
+    if (!assignments.some((assignment) => assignment.role === role && assignment.mine_id === mineId && active(assignment))) {
+      await checkedRequest('/rest/v1/role_assignments', {
+        m: 'POST',
+        extra: { Prefer: 'return=minimal' },
+        body: { profile_id: id, role, scope_level: 'mine', mine_id: mineId,
+          is_primary: !assignments.some((assignment) => assignment.is_primary && active(assignment)) },
       });
     }
-    return u.id;
-  };
-  const manager = await ensure('manager.jayant@coalguard.demo', 'Priya Sharma', 'JYT-MGR-01', 'MINE_MANAGER');
-  const inspector = await ensure('inspector.jayant@coalguard.demo', 'Ravi Kumar', 'JYT-INS-01', 'FIELD_INSPECTOR');
-  return { manager, inspector };
+    ids[name] = id;
+    console.log(`  Ready: ${email} (${role})`);
+  }
+  return ids;
 }
 
 /* ---- 2. storage -------------------------------------------------------- */
@@ -479,11 +520,44 @@ async function audit() {
   console.log(missingObjs.length ? ` ${missingObjs.length} evidence row(s) with NO storage object: ${missingObjs.join(', ')}`
     : ' All evidence rows have a storage object.');
   console.log('============================================================');
-  console.log(' Logins: manager.jayant@ / inspector.jayant@coalguard.demo  (Coalguard#123)');
+  console.log(' Demo accounts: ' + DEMO_EMAILS.join(', '));
 }
 
 async function main() {
-  console.log('== 1. users + roles =='); const { manager, inspector } = await ensureUsers();
+  if (process.argv.includes('--list-accounts')) {
+    console.table(DEMO_ACCOUNTS.map(({ email, role }) => ({ email, role })));
+    return;
+  }
+  ({ url: BASE, key: SRK } = loadEnv());
+  if (process.argv.includes('--accounts-only') || process.argv.includes('--trade-workers')) {
+    const mines = await checkedRequest('/rest/v1/mines?code=eq.JYT&select=id,name&limit=2');
+    if (mines.length !== 1 || mines[0].name !== 'Jayant OC (Demo)') {
+      throw new Error('Expected one seeded Jayant OC (Demo) mine (code JYT).');
+    }
+    if (process.argv.includes('--trade-workers')) {
+      const trades = [
+        { name: 'electrical', email: 'worker.electrical.jayant@coalguard.demo', fullName: 'Amit Verma', code: 'JYT-ELEC-01', role: 'WORKER' },
+        { name: 'mechanical', email: 'worker.mechanical.jayant@coalguard.demo', fullName: 'Neha Singh', code: 'JYT-MECH-01', role: 'WORKER' },
+      ];
+      const ids = await ensureUsers(mines[0].id, trades);
+      await checkedRequest('/rest/v1/dispatch_roster?on_conflict=mine_id,worker_id', {
+        m: 'POST',
+        body: trades.map(({ name }) => ({ mine_id: mines[0].id, worker_id: ids[name], skills: [name], shift: 'any' })),
+        extra: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+      });
+      const qualifications = await checkedRequest(`/rest/v1/dispatch_roster?mine_id=eq.${mines[0].id}&worker_id=in.(${Object.values(ids).join(',')})&select=worker_id,skills`);
+      for (const { name } of trades) {
+        if (!qualifications.some((row) => row.worker_id === ids[name] && row.skills.includes(name))) {
+          throw new Error(`Existing ${name} qualifications differ. Review them in the roster.`);
+        }
+      }
+      console.log('Electrical and Mechanical qualifications verified.');
+    } else {
+      await ensureUsers(mines[0].id);
+    }
+    return;
+  }
+  console.log('== 1. users + roles =='); const { manager, inspector } = await ensureUsers(MINE);
   console.log('== 2. evidence images ==');
   console.log('  east-highwall     ', (await uploadImage(P1, IMG1)).s);
   console.log('  substation-ht-panel', (await uploadImage(P2, IMG2)).s);
@@ -493,4 +567,5 @@ async function main() {
   console.log('== 4. purge everything else =='); await purge();
   await audit();
 }
+let BASE, SRK;
 main().catch((e) => { console.error('FATAL', e); process.exit(1); });

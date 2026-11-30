@@ -5,12 +5,12 @@ import type { RiskLevel } from '@coalguard/types';
 type Tone = 'neutral' | 'safe' | 'warning' | 'high-risk' | 'critical' | 'info';
 
 const tones: Record<Tone, string> = {
-  neutral: 'bg-surface-muted text-secondary',
-  safe: 'bg-safe-bg text-safe-600',
-  warning: 'bg-warning-bg text-warning-600',
-  'high-risk': 'bg-high-risk-bg text-high-risk-600',
-  critical: 'bg-critical-bg text-critical-600',
-  info: 'bg-info-bg text-info-600',
+  neutral: 'border-white/10 bg-white/5 text-secondary',
+  safe: 'border-safe-500/30 bg-safe-500/10 text-safe-600',
+  warning: 'border-warning-500/30 bg-warning-500/10 text-warning-600',
+  'high-risk': 'border-high-risk-500/30 bg-high-risk-500/10 text-high-risk-600',
+  critical: 'border-critical-500/35 bg-critical-500/10 text-critical-600',
+  info: 'border-info-500/30 bg-info-500/10 text-info-600',
 };
 
 export function Badge({
@@ -21,7 +21,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium',
+        'inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide',
         tones[tone],
         className,
       )}

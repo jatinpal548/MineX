@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { analyzeObservation } from '@coalguard/ai/observation';
 import { theme, type StatusTone } from '@/lib/theme';
@@ -58,6 +58,7 @@ export default function IncidentReportScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const user = useFieldUser();
+  const { urgent } = useLocalSearchParams<{ urgent?: string }>();
 
   const incidentId = useRef(newId()).current;
   const clientRef = useRef(newId()).current;
@@ -124,6 +125,7 @@ export default function IncidentReportScreen() {
       title: title.trim() || 'Untitled incident',
       type,
       severity,
+      urgent: urgent === '1',
       description: description.trim(),
       mineId: user.mine.mineId,
       reportedBy: user.userId,
@@ -146,6 +148,7 @@ export default function IncidentReportScreen() {
     title,
     type,
     severity,
+    urgent,
     description,
     occurredAt,
     location,
@@ -177,7 +180,7 @@ export default function IncidentReportScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior="padding" enabled={Platform.OS === 'ios'}>
         <View style={styles.headerPad}>
           <AppHeader
-            title={t('incident.report')}
+            title={urgent === '1' ? 'Urgent report' : t('incident.report')}
             subtitle={user.mine.mineName}
             showBack
             right={

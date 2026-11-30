@@ -82,7 +82,7 @@ export function InspectionTrendChart({ data }: { data: { date: string }[] }) {
               onClick={() => setRange(r)}
               className={cn(
                 'rounded px-2 py-1 text-xs font-medium transition-colors',
-                r === range ? 'bg-graphite-800 text-white' : 'text-secondary hover:text-primary',
+                r === range ? 'bg-accent-500/15 text-accent-600 ring-1 ring-accent-500/30' : 'text-secondary hover:text-primary',
               )}
             >
               {r}d
@@ -100,7 +100,7 @@ export function InspectionTrendChart({ data }: { data: { date: string }[] }) {
           <AreaChart data={series} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
             <defs>
               <linearGradient id="cg-trend" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={CHART.area} stopOpacity={0.25} />
+                <stop offset="0%" stopColor={CHART.area} stopOpacity={0.35} />
                 <stop offset="100%" stopColor={CHART.area} stopOpacity={0} />
               </linearGradient>
             </defs>

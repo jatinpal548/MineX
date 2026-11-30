@@ -102,6 +102,7 @@ export async function getIncidentDraftLocal(id: string): Promise<repo.IncidentDe
   const d = rec.payload;
   return {
     id: d.id,
+    urgent: d.urgent,
     title: d.title,
     type: d.type,
     severity: d.severity,

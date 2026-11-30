@@ -17,7 +17,7 @@ export default function HomePage() {
       <div className="mt-8 flex gap-3">
         <Link
           href="/dashboard"
-          className="inline-flex h-10 items-center justify-center rounded-md bg-graphite-800 px-4 text-sm font-medium text-white transition-colors hover:bg-graphite-700"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-gradient-to-b from-accent-400 to-accent-500 px-4 text-sm font-semibold text-graphite-950 shadow-glow"
         >
           Open Command Center
         </Link>

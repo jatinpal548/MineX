@@ -18,12 +18,14 @@ export interface RealtimeState {
   status: RealtimeStatus;
   lastEventAt: string | null;
   reconnectCount: number;
+  detail: string | null;
 }
 
 const INITIAL: RealtimeState = {
   status: 'connecting',
   lastEventAt: null,
   reconnectCount: 0,
+  detail: null,
 };
 
 /**
@@ -33,9 +35,7 @@ const INITIAL: RealtimeState = {
  * (or a query-key invalidation, once client-side caching lands).
  *
  * `tables` is the union of every table whose change should be considered
- * "freshness-relevant". `mineId` narrows the channel to one mine so a user
- * scoped to a single mine does not pay for changes on every mine in the
- * database (Supabase channels are billed by simultaneous subscribers).
+ * "freshness-relevant". Database row access remains governed by Supabase RLS.
  */
 export function useRealtime(opts: {
   tables: readonly string[];
@@ -61,7 +61,7 @@ export function useRealtime(opts: {
 
     let cancelled = false;
     const client = getRealtimeClient();
-    const channel = client.channel(channelName);
+    let channel: ReturnType<typeof client.channel> | undefined;
 
     const applyEvent = () => {
       if (cancelled) return;
@@ -69,58 +69,66 @@ export function useRealtime(opts: {
         status: 'live',
         lastEventAt: new Date().toISOString(),
         reconnectCount: s.reconnectCount,
+        detail: null,
       }));
     };
 
-    const onSystemError = (payload: { error?: string }) => {
+    const onError = (detail: string) => {
       if (cancelled) return;
       setState((s) => ({
         status: 'error',
         lastEventAt: s.lastEventAt,
         reconnectCount: s.reconnectCount + 1,
+        detail,
       }));
-      console.warn('[realtime] channel error', channelName, payload);
+      console.warn('[realtime] channel error', channelName, detail);
     };
 
     const onClosed = () => {
       if (cancelled) return;
       setState((s) => ({
-        status: 'offline',
+        status: s.status === 'error' ? 'error' : 'offline',
         lastEventAt: s.lastEventAt,
         reconnectCount: s.reconnectCount + 1,
+        detail: s.detail,
       }));
     };
 
-    // Subscribe to every table in the list. Supabase broadcasts INSERT/UPDATE/
-    // DELETE; we treat any event on any of these tables as "data may have
-    // changed" because the dashboard aggregates several tables in memory.
-    for (const table of tables) {
-      channel.on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table },
-        applyEvent,
-      );
-    }
-
-    channel.on('system', { event: 'error' }, onSystemError);
-    channel.subscribe((status, err) => {
+    async function subscribe() {
+      const { data: { session }, error } = await client.auth.getSession();
       if (cancelled) return;
-      if (status === 'SUBSCRIBED') {
-        setState((s) => ({ ...INITIAL, status: 'live', reconnectCount: s.reconnectCount }));
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        onSystemError({ error: err?.message });
-      } else if (status === 'CLOSED') {
-        onClosed();
+      if (error || !session) {
+        setState({ ...INITIAL, status: 'offline', detail: 'Sign in again to connect to Realtime.' });
+        return;
       }
+      await client.realtime.setAuth();
+      if (cancelled) return;
+
+      channel = client.channel(channelName, { config: { postgres_changes_options: { wait: true } } });
+      for (const table of tables) {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, applyEvent);
+      }
+      channel.on('system', {}, (event) => {
+        if (event.status === 'error') onError(event.message || 'Realtime reported a subscription error.');
+      });
+      channel.subscribe((status, err) => {
+        if (cancelled) return;
+        if (status === 'SUBSCRIBED') {
+          setState((s) => ({ ...s, status: 'live', detail: null }));
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          onError(err?.message ?? (status === 'TIMED_OUT' ? 'Realtime subscription timed out.' : 'Realtime subscription failed.'));
+        } else if (status === 'CLOSED') {
+          onClosed();
+        }
+      });
+    }
+    void subscribe().catch((error: unknown) => {
+      onError(error instanceof Error ? error.message : 'Could not connect to Realtime.');
     });
 
     return () => {
       cancelled = true;
-      try {
-        client.removeChannel(channel);
-      } catch {
-        /* ignore - client may already be tearing down */
-      }
+      if (channel) void client.removeChannel(channel).catch(() => {});
     };
   }, [channelName, enabled, tables]);
 

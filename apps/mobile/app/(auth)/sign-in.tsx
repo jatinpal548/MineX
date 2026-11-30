@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { isSupabaseConfigured } from '@/lib/env';
 import { Screen, AppText, AppButton, IconButton } from '@/components/ui';
 import { Icon } from '@/components/Icon';
-import { Wordmark } from '@/components/brand/Wordmark';
+import { MinePitArt } from '@/components/brand/MinePitArt';
 
 /** Turn a raw Supabase auth error into a calm, human sentence. */
 function humaniseAuthError(message: string): string {
@@ -64,9 +64,22 @@ export default function SignInScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.container}>
-          <View style={styles.brandBlock}>
-            <Wordmark size={48} layout="inline" />
-            <AppText variant="body" tone="secondary" style={styles.tagline}>
+          <View style={styles.brandHero}>
+            <View style={styles.tricolor} accessibilityElementsHidden importantForAccessibility="no">
+              <View style={[styles.tri, { backgroundColor: theme.color.tricolor.saffron }]} />
+              <View style={[styles.tri, { backgroundColor: theme.color.tricolor.white }]} />
+              <View style={[styles.tri, { backgroundColor: theme.color.tricolor.green }]} />
+            </View>
+            <View style={styles.heroArt} pointerEvents="none">
+              <MinePitArt width={250} height={170} />
+            </View>
+            <AppText variant="label" color={theme.color.accentBright}>
+              Mine Safety &amp; Compliance
+            </AppText>
+            <AppText variant="display" color={theme.color.heroText} style={styles.heroTitle}>
+              Mine<AppText variant="display" color={theme.color.accentBright}>X</AppText> Field
+            </AppText>
+            <AppText variant="body" color={theme.color.heroTextMuted} style={styles.tagline}>
               Field-to-boardroom compliance intelligence.
             </AppText>
           </View>
@@ -154,14 +167,28 @@ export default function SignInScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  brandHero: {
+    backgroundColor: theme.color.hero,
+    borderRadius: theme.radius.xl,
+    borderWidth: 1,
+    borderColor: theme.color.heroBorder,
+    padding: theme.spacing[6],
+    paddingTop: theme.spacing[6] + 3,
+    minHeight: 200,
+    overflow: 'hidden',
+    ...theme.shadow.md,
+  },
+  tricolor: { position: 'absolute', top: 0, left: 0, right: 0, height: 3, flexDirection: 'row' },
+  tri: { flex: 1 },
+  heroArt: { position: 'absolute', right: -30, bottom: -20 },
+  heroTitle: { marginTop: theme.spacing[2] },
   container: {
     flex: 1,
     padding: theme.spacing[6],
     justifyContent: 'center',
-    gap: theme.spacing[10],
+    gap: theme.spacing[8],
   },
-  brandBlock: { gap: theme.spacing[4] },
-  tagline: { maxWidth: 300 },
+  tagline: { maxWidth: 210, marginTop: theme.spacing[2] },
   form: { gap: theme.spacing[4] },
   field: { gap: theme.spacing[2] },
   input: {

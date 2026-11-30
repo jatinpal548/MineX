@@ -4,7 +4,16 @@ import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 import Form from 'next/form';
 import { usePathname, useRouter } from 'next/navigation';
-import { PanelLeftClose, PanelLeftOpen, Menu, X, Search, Bell } from 'lucide-react';
+import {
+  Bell,
+  Truck,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  X,
+} from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { RealtimeBadge } from '@/components/ui/realtime-badge';
@@ -32,6 +41,11 @@ interface ShellContext {
   scopeKicker: string;
   user: ShellUser;
   permissions: string[];
+}
+
+function initials(name: string): string {
+  const parts = name.replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? 'M') + (parts[1]?.[0] ?? '')).toUpperCase();
 }
 
 const COLLAPSE_KEY = 'cg.command.sidebar.collapsed';
@@ -95,14 +109,14 @@ export function CommandShell({
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen">
       {/* mobile drawer backdrop */}
       {drawerOpen ? (
         <button
           type="button"
           aria-label="Close menu"
           onClick={() => setDrawerOpen(false)}
-          className="fixed inset-0 z-30 bg-graphite-950/50 md:hidden"
+          className="fixed inset-0 z-30 bg-[#08291d]/60 md:hidden"
         />
       ) : null}
 
@@ -119,70 +133,87 @@ export function CommandShell({
       <div
         className={cn(
           'flex min-h-screen flex-col transition-[padding] duration-200',
-          collapsed ? 'md:pl-16' : 'md:pl-60',
+          collapsed ? 'md:pl-16' : 'md:pl-[225px]',
         )}
       >
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-surface/90 px-4 backdrop-blur">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-primary md:hidden"
-            aria-label="Open menu"
-          >
-            <Menu className="h-4 w-4" strokeWidth={2} />
-          </button>
-
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-primary">{context.scopeLabel}</p>
-            <p className="truncate text-xs text-secondary">{context.scopeKicker}</p>
-          </div>
-
-          <div className="hidden items-center gap-2 lg:flex">
-            <RealtimeBadge status={realtime.status} lastEventAt={realtime.lastEventAt} />
-          </div>
-
-          <Form action="/inspections" className="relative ml-auto hidden lg:block">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary"
-              strokeWidth={1.75}
-            />
-            <input
-              name="q"
-              placeholder="Search inspections…"
-              className="h-9 w-56 rounded-md border border-border bg-surface pl-9 pr-3 text-sm outline-none transition-colors focus:border-graphite-400"
-            />
-          </Form>
-
-          <div className="ml-auto flex items-center gap-2 lg:ml-0">
-            <RealtimeBadge status={realtime.status} lastEventAt={realtime.lastEventAt} compact className="lg:hidden" />
-            <RefreshButton />
-            <Link
-              href="/notifications"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-primary transition-colors hover:bg-surface-muted"
-              aria-label="Notifications"
+        <header className="sticky top-0 z-20 border-b border-border bg-background">
+          <div className="flex h-[68px] items-center gap-3 px-4 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md border border-border text-primary md:hidden"
+              aria-label="Open menu"
             >
-              <Bell className="h-4 w-4" strokeWidth={1.75} />
-            </Link>
-            <div className="hidden items-center gap-2 border-l border-border pl-3 sm:flex">
-              <div className="text-right">
-                <p className="text-sm font-medium leading-tight text-primary">
-                  {context.user.name}
+              <Menu className="h-4 w-4" strokeWidth={2} />
+            </button>
+
+            <div className="flex min-w-0 items-center gap-3 rounded-md border border-border px-3 py-2">
+              <span className="hidden shrink-0 place-items-center text-accent-600 sm:grid">
+                <Truck className="h-5 w-5" strokeWidth={2} aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-primary">{context.scopeLabel}</p>
+                <p className="sr-only">
+                  {context.scopeKicker}
                 </p>
-                <p className="text-xs leading-tight text-secondary">{context.user.roleLabel}</p>
               </div>
-              <form action="/auth/signout" method="post">
-                <button
-                  type="submit"
-                  className="rounded-md px-2 py-1 text-xs text-secondary transition-colors hover:text-primary"
+            </div>
+
+            <div className="ml-auto hidden items-center gap-2 lg:flex">
+              <RealtimeBadge status={realtime.status} lastEventAt={realtime.lastEventAt} detail={realtime.detail} />
+            </div>
+
+            <Form action="/inspections" className="relative hidden xl:block">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary"
+                strokeWidth={1.75}
+                aria-hidden
+              />
+              <input
+                name="q"
+                aria-label="Search inspections"
+                placeholder="Search inspections…"
+                className="cg-input h-9 w-44 pl-9"
+              />
+            </Form>
+
+            <div className="ml-auto flex items-center gap-2 lg:ml-0">
+              <RealtimeBadge status={realtime.status} lastEventAt={realtime.lastEventAt} detail={realtime.detail} compact className="lg:hidden" />
+              <RefreshButton />
+              <Link
+                href="/notifications"
+                className="relative inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-surface text-primary transition-colors hover:bg-surface-muted"
+                aria-label="Notifications"
+              >
+                <Bell className="h-4 w-4" strokeWidth={1.75} />
+              </Link>
+              <div className="hidden items-center gap-3 border-l border-border pl-3 sm:flex">
+                <span
+                  aria-hidden
+                  className="grid h-9 w-9 place-items-center rounded-full bg-[#0b472e] text-xs font-bold text-white"
                 >
-                  Sign out
-                </button>
-              </form>
+                  {initials(context.user.name)}
+                </span>
+                <div className="sr-only">
+                  <p className="text-sm font-medium leading-tight text-primary">{context.user.name}</p>
+                  <p className="text-[11px] leading-tight text-secondary">{context.user.roleLabel}</p>
+                </div>
+                <form action="/auth/signout" method="post">
+                  <button
+                    type="submit"
+                    aria-label="Sign out"
+                    title="Sign out"
+                    className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md text-secondary transition-colors hover:bg-surface-muted hover:text-primary"
+                  >
+                    <LogOut className="h-4 w-4" strokeWidth={1.75} />
+                  </button>
+                </form>
+              </div>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-[1800px] flex-1 px-4 py-4 sm:px-5">
           {children}
         </main>
       </div>
@@ -210,46 +241,47 @@ function Sidebar({
   return (
     <aside
       className={cn(
-        'fixed inset-y-0 left-0 z-40 flex flex-col bg-graphite-950 text-paper-100 transition-transform duration-200',
-        collapsed ? 'md:w-16' : 'md:w-60',
-        'w-60',
+        'fixed inset-y-0 left-0 z-40 flex flex-col border-r border-[#244437] bg-[#092b20] text-[#faf7ee] transition-transform duration-200',
+        collapsed ? 'md:w-16' : 'md:w-[225px]',
+        'w-[225px]',
         drawerOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
       )}
     >
-      <div className="flex h-14 items-center gap-2 border-b border-graphite-800 px-4">
-        <span className="inline-block h-7 w-7 shrink-0 whitespace-nowrap rounded-md bg-white text-center text-[12px] font-bold leading-7 text-graphite-900">
-          M<span className="text-[#2563eb]">X</span>
-        </span>
-        {!collapsed ? (
-          <span className="truncate whitespace-nowrap text-sm font-semibold tracking-tight">
-            Mine<span className="text-[#2563eb]">X</span>{' '}
-            <span className="text-graphite-400">Command</span>
+      <div className="relative flex h-[94px] shrink-0 items-center gap-2 px-5">
+        <Link href="/dashboard" aria-label="MineX Command overview" onNavigate={onCloseDrawer}
+          className="inline-flex flex-col leading-none text-[#faf7ee]">
+          <span className={cn('font-sans font-bold tracking-tight', collapsed ? 'text-xl' : 'text-4xl')}>
+            {collapsed ? 'M' : 'Mine'}<span className="text-[#9ad652]">X</span>
           </span>
-        ) : null}
+          {!collapsed ? <span className="mt-1 pl-1 text-[11px] font-semibold uppercase tracking-[0.34em]">Command</span> : null}
+        </Link>
         <button
           type="button"
           onClick={onCloseDrawer}
-          className="ml-auto text-graphite-400 hover:text-white md:hidden"
+          className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-md text-graphite-400 hover:text-white md:hidden"
           aria-label="Close menu"
         >
           <X className="h-4 w-4" strokeWidth={2} />
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-3">
+      <nav aria-label="Primary" className="relative z-10 flex-1 space-y-1 overflow-y-auto px-2.5 pb-4">
         {primaryNav.map((item) => (
           <NavLink key={item.href} item={item} pathname={pathname} collapsed={collapsed} onNavigate={onCloseDrawer} />
         ))}
       </nav>
 
-      <div className="space-y-1 border-t border-graphite-800 px-2 py-3">
+      <svg aria-hidden="true" viewBox="0 0 225 210" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 bottom-0 h-52 w-full text-[#8c9a68]/50">
+        {Array.from({ length: 10 }, (_, i) => <path key={i} d={'M -20 '+(18+17*i)+' C 35 '+(9+19*i)+', 59 '+(4+16*i)+', 92 '+(57+17*i)+' S 155 '+(91+15*i)+', 234 '+(134+15*i)} stroke="currentColor" strokeWidth=".75" fill="none" />)}
+      </svg>
+      <div className="relative z-10 space-y-0.5 border-t border-white/10 bg-[#092b20]/80 px-2 py-3">
         {utilityNav.map((item) => (
           <NavLink key={item.href} item={item} pathname={pathname} collapsed={collapsed} onNavigate={onCloseDrawer} />
         ))}
         <button
           type="button"
           onClick={onToggleCollapse}
-          className="hidden w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-graphite-400 transition-colors hover:bg-graphite-800 hover:text-white md:flex"
+          className="hidden w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm text-[#c9d6c3] transition-colors hover:bg-white/10 hover:text-white md:flex"
         >
           {collapsed ? (
             <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} />
@@ -293,14 +325,21 @@ function NavLink({
       aria-current={pathname === item.href ? 'page' : undefined}
       title={collapsed ? item.label : undefined}
       className={cn(
-        'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors active:bg-graphite-800 active:text-white',
+        'group relative flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-all duration-200',
         active
-          ? 'bg-graphite-800 text-white'
-          : 'text-graphite-300 hover:bg-graphite-800/70 hover:text-white',
+          ? 'bg-[#175737] text-white'
+          : 'text-[#f3f3e8] hover:bg-white/10 hover:text-white',
         collapsed && 'md:justify-center md:px-0',
       )}
     >
-      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+      <Icon
+        className={cn(
+          'h-4 w-4 shrink-0 transition-colors',
+          active ? 'text-white' : 'text-[#e3eddf]',
+        )}
+        strokeWidth={1.9}
+        aria-hidden
+      />
       <span className={cn(collapsed && 'md:hidden')}>{item.label}</span>
     </Link>
   );

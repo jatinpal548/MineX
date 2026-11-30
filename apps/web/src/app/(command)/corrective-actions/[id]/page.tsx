@@ -9,7 +9,11 @@ import {
   getGovernanceEvents,
 } from '@/lib/data/governance';
 import { getSessionUser } from '@/lib/auth';
+import { hasPermission } from '@coalguard/config';
 import { caCapabilities } from '@/lib/data/ca-permissions';
+import type { DispatchDetail } from '@/lib/data/dispatch';
+import { createClient } from '@/lib/supabase/server';
+import { DispatchActionBoard } from '@/components/command/governance/dispatch-board';
 import { Badge } from '@/components/ui/badge';
 import { Panel, DefinitionRow } from '@/components/ui/panel';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -46,10 +50,12 @@ export default async function CorrectiveActionDetailPage({
     { status: ca.status, assignedTo: ca.assignedTo },
   );
 
-  const [evidence, events, assignees] = await Promise.all([
+  const canViewDispatch = hasPermission(user.roles.map((role) => role.role), 'corrective_action:assign');
+  const [evidence, events, assignees, dispatch] = await Promise.all([
     getCorrectiveActionEvidence(ca.id, ca.observation?.id ?? null),
     getGovernanceEvents(ca.id),
     caps.canAssign ? getEligibleAssignees(ca.id) : Promise.resolve([]),
+    canViewDispatch ? createClient().then((client) => client.rpc('get_dispatch_board', { p_action: ca.id })) : null,
   ]);
 
   return (
@@ -138,22 +144,24 @@ export default async function CorrectiveActionDetailPage({
             )}
           </Panel>
 
-          <Panel title="Closure Evidence">
-            {evidence.closure.length === 0 ? (
-              <EmptyState
-                title="No closure evidence"
-                message="Evidence attached to this corrective action (from the field app or the Command Center) appears here."
-                compact
-              />
-            ) : (
-              <EvidenceGrid items={evidence.closure} />
-            )}
+          <Panel title="Before and after evidence">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <section className="min-w-0 space-y-3 rounded-lg border border-border p-3">
+                <h3 className="text-sm font-semibold">Before · observation</h3>
+                {evidence.observation.length ? <EvidenceGrid items={evidence.observation} comparison />
+                  : <EmptyState title="No observation evidence" compact />}
+              </section>
+              <section className="min-w-0 space-y-3 rounded-lg border border-border p-3">
+                <h3 className="text-sm font-semibold">After · corrective action</h3>
+                {evidence.closure.length ? <EvidenceGrid items={evidence.closure} comparison />
+                  : <EmptyState title="No closure evidence" compact />}
+              </section>
+            </div>
           </Panel>
 
-          {evidence.observation.length > 0 ? (
-            <Panel title="Evidence from the Observation">
-              <EvidenceGrid items={evidence.observation} />
-            </Panel>
+          {dispatch?.data ? (
+            <DispatchActionBoard key={ca.id} actionId={ca.id} dueDate={ca.dueDate} canEdit={caps.canAssign}
+              initial={dispatch.data as DispatchDetail} />
           ) : null}
         </div>
 

@@ -75,6 +75,7 @@ export function parseIncidentDescription(raw: string | null): {
 }
 
 export interface IncidentDraft {
+  urgent?: boolean;
   id: string;
   clientRef: string;
   title: string;

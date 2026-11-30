@@ -16,6 +16,7 @@
     "mobile": "npm run start --workspace @coalguard/mobile",
     "mobile:apk": "npm run build:apk --workspace @coalguard/mobile",
     "demo:reset": "node supabase/seed/demo-seed.mjs",
+    "demo:accounts": "node supabase/seed/demo-seed.mjs --accounts-only",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "build": "npm run build --workspace @coalguard/web",

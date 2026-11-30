@@ -9,7 +9,7 @@ const STATUS_CONFIG: Record<
   { label: string; tone: string; dot: string; icon: typeof Radio }
 > = {
   live: {
-    label: 'LIVE',
+    label: 'Live',
     tone: 'border-safe-600/30 bg-safe-50 text-safe-700 dark:bg-safe-950/40 dark:text-safe-400',
     dot: 'bg-safe-600 animate-pulse',
     icon: Radio,
@@ -37,11 +37,13 @@ const STATUS_CONFIG: Record<
 export function RealtimeBadge({
   status,
   lastEventAt,
+  detail,
   compact = false,
   className,
 }: {
   status: RealtimeStatus;
   lastEventAt?: string | null;
+  detail?: string | null;
   compact?: boolean;
   className?: string;
 }) {
@@ -56,9 +58,9 @@ export function RealtimeBadge({
         className,
       )}
       title={
-        lastEventAt
+        detail || (status === 'live' && lastEventAt
           ? `Connected to realtime stream. Last event at ${new Date(lastEventAt).toLocaleTimeString()}`
-          : `Realtime connection state: ${status}`
+          : `Realtime connection state: ${status}`)
       }
     >
       <span className={cn('h-1.5 w-1.5 rounded-full', c.dot)} />

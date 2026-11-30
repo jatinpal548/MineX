@@ -170,7 +170,14 @@ export default function CorrectiveActionDetailScreen() {
             </View>
           ) : null}
 
-          {ca.observation ? (
+            {ca.workInstructions ? (
+              <View style={styles.section}>
+                <SectionHeader title="Work instructions" />
+                <AppText variant="body" style={styles.para}>{ca.workInstructions}</AppText>
+              </View>
+            ) : null}
+
+            {ca.observation ? (
             <View style={styles.section}>
               <SectionHeader title={t('ca.relatedObservation')} />
               <AppCard>
@@ -181,15 +188,22 @@ export default function CorrectiveActionDetailScreen() {
                   </AppText>
                 ) : null}
               </AppCard>
+                {ca.mineId && user.userId ? (
+                  <>
+                    <SectionHeader title="Before · observation evidence" />
+                    <ParentEvidenceStrip parent={{ kind: 'observation', observationId: ca.observation.id }}
+                      mineId={ca.mineId} uploadedBy={user.userId} editable={false} />
+                  </>
+                ) : null}
             </View>
           ) : null}
 
           <View style={styles.section}>
-            <SectionHeader title={t('obs.evidence')} />
-            {user.mine.mineId && user.userId ? (
+              <SectionHeader title="After · repair evidence" />
+              {ca.mineId && user.userId ? (
               <ParentEvidenceStrip
                 parent={{ kind: 'corrective_action', correctiveActionId: ca.id }}
-                mineId={user.mine.mineId}
+                  mineId={ca.mineId}
                 uploadedBy={user.userId}
                 editable={canWork}
               />

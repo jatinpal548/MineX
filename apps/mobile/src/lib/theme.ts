@@ -22,20 +22,20 @@ import type { TextStyle } from 'react-native';
 
 const color = {
   /** warm off-white page - easier on the eye than pure white, still bright */
-  background: '#F5F6F4',
+  background: '#F7F4EE',
   /** cards / sheets / inputs sit on white for maximum text contrast */
   surface: '#FFFFFF',
   /** a subtle grey fill: skeletons, progress tracks, secondary tiles */
-  surfaceRaised: '#EDEFF1',
+  surfaceRaised: '#EEECE6',
   /** container border - deliberately visible in low light */
-  border: '#D7DCE0',
+  border: '#D8D4CB',
   /** heavier border for critical / emphasised containers */
-  borderStrong: '#B7C0C8',
+  borderStrong: '#BDBAB1',
   /** hairline divider inside a surface */
-  hairline: '#E4E8EB',
+  hairline: '#E6E1D8',
 
   /** near-black primary text */
-  textPrimary: '#111827',
+  textPrimary: '#10251C',
   /** secondary text - passes AA on white AND on #F5F6F4 */
   textSecondary: '#5B6470',
   /** muted / metadata text - use sparingly, still AA on white */
@@ -44,9 +44,19 @@ const color = {
   textInverse: '#FFFFFF',
 
   /** CoalGuard brand dark - primary buttons, brand marks */
-  brand: '#1F2933',
+  brand: '#07532E',
   /** restrained amber accent - highlights only, never a large fill */
-  accent: '#B26A00',
+  accent: '#A65A00',
+  /** bright saffron for marks and fills on the navy hero (not for text on white) */
+  accentBright: '#B9D779',
+  /** navy command surface used by the home hero and primary buttons */
+  hero: '#073725',
+  heroRaised: '#125137',
+  heroBorder: '#3E6854',
+  heroText: '#F8F7F0',
+  heroTextMuted: '#CBD8CD',
+  /** national tricolour, used only as a thin identity stripe */
+  tricolor: { saffron: '#FF9933', white: '#F8FAFC', green: '#138808' },
 
   /**
    * Semantic status colours: solid (dots / bars / borders), tint (badge fill)
@@ -55,7 +65,7 @@ const color = {
    */
   status: {
     safe: { solid: '#16A34A', tint: '#E7F5EC', text: '#15803D' },
-    warning: { solid: '#D97706', tint: '#FBF0E0', text: '#B45309' },
+    warning: { solid: '#D97706', tint: '#FBF0E0', text: '#A65A00' },
     highRisk: { solid: '#EA580C', tint: '#FBE9DE', text: '#C2410C' },
     critical: { solid: '#DC2626', tint: '#FBE6E6', text: '#B91C1C' },
     info: { solid: '#2563EB', tint: '#E5EDFD', text: '#1D4ED8' },

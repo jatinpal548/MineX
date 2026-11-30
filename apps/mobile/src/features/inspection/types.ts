@@ -64,6 +64,7 @@ export interface DraftObservation {
 export interface InspectionDraft {
   id: string;
   title: string;
+  coords?: { latitude: number; longitude: number } | null;
   status: InspectionStatus;
   templateId: string | null;
   templateName: string;
