@@ -12,10 +12,13 @@ export function fmtDate(value: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? '—' : dateFmt.format(d);
 }
 
+/** Day and month; adds the year when it is not the current year (an undated "22 Dec" is ambiguous). */
 export function fmtShortDate(value: string | null | undefined): string {
   if (!value) return '—';
   const d = new Date(value.length === 10 ? `${value}T00:00:00+05:30` : value);
-  return Number.isNaN(d.getTime()) ? '—' : shortDateFmt.format(d);
+  if (Number.isNaN(d.getTime())) return '—';
+  const year = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, year: 'numeric' });
+  return year.format(d) === year.format(new Date()) ? shortDateFmt.format(d) : dateFmt.format(d);
 }
 
 export function fmtDateTime(value: string | null | undefined): string {

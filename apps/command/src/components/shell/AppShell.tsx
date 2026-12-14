@@ -75,7 +75,7 @@ export function AppShell() {
       {drawer && <div className="fixed inset-0 z-30 bg-ink/40 lg:hidden" onClick={() => setDrawer(false)} aria-hidden />}
       <Sidebar collapsed={collapsed} open={drawer} onCollapse={toggleCollapsed} onClose={() => setDrawer(false)} />
 
-      <div className={clsx('flex min-w-0 flex-1 flex-col transition-[padding] duration-150', collapsed ? 'lg:pl-[60px]' : 'lg:pl-[232px]')}>
+      <div className={clsx('flex min-w-0 flex-1 flex-col transition-[padding] duration-150 print:!pl-0', collapsed ? 'lg:pl-[60px]' : 'lg:pl-[232px]')}>
         <TopBar onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
         <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 lg:px-8">
           <Outlet />
@@ -105,7 +105,7 @@ function Sidebar({
     <aside
       aria-label="Primary"
       className={clsx(
-        'fixed inset-y-0 left-0 z-40 flex flex-col border-r border-shell-line bg-shell text-shell-ink transition-[width,transform] duration-150',
+        'no-print fixed inset-y-0 left-0 z-40 flex flex-col border-r border-shell-line bg-shell text-shell-ink transition-[width,transform] duration-150',
         collapsed ? 'lg:w-[60px]' : 'lg:w-[232px]',
         'w-[260px]',
         open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',

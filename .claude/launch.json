@@ -1,0 +1,27 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--workspace",
+        "@coalguard/web"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "command",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:web",
+        "--workspace",
+        "@coalguard/command"
+      ],
+      "port": 5173
+    }
+  ]
+}

@@ -47,16 +47,19 @@ type Table =
   | 'environmental_readings'
   | 'equipment';
 
-/** A PostgREST filter builder, as passed to a count query's narrowing step. */
-type Narrowable = ReturnType<ReturnType<typeof supabase.from>['select']>;
+/** The subset of the PostgREST filter builder that count queries use. */
+interface CountQuery extends PromiseLike<{ count: number | null; error: { message: string; code?: string } | null }> {
+  eq(column: string, value: unknown): CountQuery;
+  in(column: string, values: readonly unknown[]): CountQuery;
+  lt(column: string, value: string): CountQuery;
+  gte(column: string, value: string): CountQuery;
+  lte(column: string, value: string): CountQuery;
+  not(column: string, operator: string, value: unknown): CountQuery;
+}
 
 /** Exact row count under RLS, optionally narrowed. Returns no rows (head request). */
-async function count(
-  table: Table,
-  mine: string | undefined,
-  narrow?: (q: Narrowable) => Narrowable,
-): Promise<number> {
-  let q = supabase.from(table).select('id', { count: 'exact', head: true });
+async function count(table: Table, mine: string | undefined, narrow?: (q: CountQuery) => CountQuery): Promise<number> {
+  let q = supabase.from(table).select('id', { count: 'exact', head: true }) as unknown as CountQuery;
   if (mine) q = q.eq('mine_id', mine);
   if (narrow) q = narrow(q);
   const { count: n, error } = await q;

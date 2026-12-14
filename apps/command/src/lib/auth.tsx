@@ -45,7 +45,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setState((prev) => (prev.session ? { ...prev, session } : prev));
         return;
       }
-      void apply(session);
+      // Never await supabase.auth calls inside this callback: it holds the auth lock (deadlock).
+      setTimeout(() => void apply(session), 0);
     });
     return () => {
       active = false;

@@ -135,8 +135,10 @@ export function TrendChart({
 }
 
 function SrTable({ caption, head, rows }: { caption: string; head?: string[]; rows: ReactNode[][] }) {
+  // sr-only on a <table> does not collapse it in every browser; hide a wrapping block instead.
   return (
-    <table className="sr-only">
+    <div className="sr-only">
+    <table>
       <caption>{caption}</caption>
       {head && (
         <thead>
@@ -149,6 +151,7 @@ function SrTable({ caption, head, rows }: { caption: string; head?: string[]; ro
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 

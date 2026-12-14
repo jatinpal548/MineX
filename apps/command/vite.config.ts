@@ -10,6 +10,8 @@ export default defineConfig({
   envDir: '.',
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    // The monorepo root hoists React 18 for the legacy app; every package here must use this app's React 19.
+    dedupe: ['react', 'react-dom', 'react/jsx-runtime'],
   },
   server: {
     port: 5173,

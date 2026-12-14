@@ -191,7 +191,14 @@ export interface InspectionDetail {
     inspection_item_id: string | null;
     required_skill: string | null;
     created_at: string;
-    corrective_actions: { id: string; status: string; priority: string; assigned_to: string | null; updated_at: string }[];
+    corrective_actions: {
+      id: string;
+      status: string;
+      priority: string;
+      assigned_to: string | null;
+      updated_at: string;
+      assignee: { full_name: string | null } | null;
+    }[];
     evidence: { count: number }[];
   }[];
   evidence: EvidenceRow[];
@@ -213,7 +220,8 @@ export const inspection = (id: string) =>
              inspector:profiles!inspections_inspector_id_fkey(full_name, employee_code),
              items:inspection_items(id, section, prompt, response, notes, risk, sort_order),
              observations(id, title, description, category, risk, status, photo_exception, inspection_item_id, required_skill, created_at,
-               corrective_actions(id, status, priority, assigned_to, updated_at), evidence(count)),
+               corrective_actions(id, status, priority, assigned_to, updated_at, assignee:profiles!corrective_actions_assigned_to_fkey(full_name)),
+               evidence(count)),
              evidence(${EVIDENCE_COLUMNS})`,
           )
           .eq('id', id)

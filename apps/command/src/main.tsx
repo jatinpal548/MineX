@@ -38,9 +38,10 @@ function App() {
   const cacheReady = usePersistedCache(userId);
   const context = useMemo(() => ({ queryClient, auth: { status: auth.status, session: auth.session } }), [auth.status, auth.session]);
 
+  // Re-run route guards whenever identity or the restored cache changes (e.g. sign-in → redirect).
   useEffect(() => {
-    void router.invalidate();
-  }, [auth.status]);
+    if (cacheReady) void router.invalidate();
+  }, [auth.status, cacheReady]);
 
   if (auth.status === 'loading' || !cacheReady) return <BootSplash />;
   return <RouterProvider router={router} context={context} />;

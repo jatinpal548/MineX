@@ -124,6 +124,15 @@ const REQUIREMENT_EMBED = `requirement:compliance_requirements!compliance_record
 const MINE_EMBED = `mine:mines!compliance_records_mine_id_fkey(name)`;
 export const COMPLIANCE_SELECT = `${RECORD_COLUMNS}, ${REQUIREMENT_EMBED}, ${MINE_EMBED}`;
 
+interface RequirementShape {
+  code: string | null;
+  title: string | null;
+  description: string | null;
+  authority: string | null;
+  category: string | null;
+  frequency: string | null;
+}
+
 interface RawRecord {
   id: string;
   requirement_id: string;
@@ -139,7 +148,7 @@ interface RawRecord {
 }
 
 export function mapComplianceRow(r: RawRecord): ComplianceRow {
-  const req = one(r.requirement as Record<string, string | null> | null);
+  const req = one<RequirementShape>(r.requirement as RequirementShape | null);
   const mine = one(r.mine as { name: string } | null);
   const meta = parseComplianceMeta(r.notes);
   const daysToDue = dayDiff(r.due_date);
