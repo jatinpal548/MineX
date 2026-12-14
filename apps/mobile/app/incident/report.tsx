@@ -1,3 +1,4 @@
+import { DictationButton } from '@/components/inspection/DictationButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -8,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { analyzeObservation } from '@coalguard/ai/observation';
 import { theme, type StatusTone } from '@/lib/theme';
@@ -26,10 +27,8 @@ import {
 } from '@/components/ui';
 import { Icon } from '@/components/Icon';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { LocationCard } from '@/components/inspection/LocationCard';
 import { ParentEvidenceStrip } from '@/components/inspection/ParentEvidenceStrip';
 import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
-import { captureLocation } from '@/lib/location/capture';
 import type { LocationResult } from '@/lib/media/types';
 import { saveIncidentOffline } from '@/features/incident/offlineRepo';
 import {
@@ -58,6 +57,7 @@ export default function IncidentReportScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const user = useFieldUser();
+  const { urgent } = useLocalSearchParams<{ urgent?: string }>();
 
   const incidentId = useRef(newId()).current;
   const clientRef = useRef(newId()).current;
@@ -67,7 +67,6 @@ export default function IncidentReportScreen() {
   const [severity, setSeverity] = useState<UiSeverity>('medium');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState<LocationResult | null>(null);
-  const [gpsBusy, setGpsBusy] = useState(false);
   const [ai, setAi] = useState<{ risk: UiSeverity; consequence: string; action: string } | null>(null);
   const [busy, setBusy] = useState<null | 'save' | 'ai'>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,14 +81,6 @@ export default function IncidentReportScreen() {
 
   const canSave = title.trim().length >= 3;
 
-  const onCaptureGps = useCallback(async () => {
-    setGpsBusy(true);
-    try {
-      setLocation(await captureLocation());
-    } finally {
-      setGpsBusy(false);
-    }
-  }, []);
 
   const runAi = useCallback(() => {
     if (!canSave) {
@@ -124,6 +115,7 @@ export default function IncidentReportScreen() {
       title: title.trim() || 'Untitled incident',
       type,
       severity,
+      urgent: urgent === '1',
       description: description.trim(),
       mineId: user.mine.mineId,
       reportedBy: user.userId,
@@ -146,6 +138,7 @@ export default function IncidentReportScreen() {
     title,
     type,
     severity,
+    urgent,
     description,
     occurredAt,
     location,
@@ -177,7 +170,7 @@ export default function IncidentReportScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior="padding" enabled={Platform.OS === 'ios'}>
         <View style={styles.headerPad}>
           <AppHeader
-            title={t('incident.report')}
+            title={urgent === '1' ? 'Urgent report' : t('incident.report')}
             subtitle={user.mine.mineName}
             showBack
             right={
@@ -283,12 +276,12 @@ export default function IncidentReportScreen() {
               style={[styles.input, styles.multiline]}
               accessibilityLabel={t('incident.description')}
             />
+          <DictationButton onText={(text) => setDescription((current) => [current.trim(), text].filter(Boolean).join('\n').slice(0, 4000))} />
           </View>
 
-          {/* location */}
           <View style={styles.field}>
-            <SectionHeader title={t('obs.location')} />
-            <LocationCard location={location} capturing={gpsBusy} onCapture={onCaptureGps} />
+            <AppText variant="caption" tone="secondary">{location ? 'Photo location: ' + location.status : 'Location is captured automatically with camera photos.'}</AppText>
+
           </View>
 
           {/* evidence */}
@@ -299,7 +292,7 @@ export default function IncidentReportScreen() {
                 parent={{ kind: 'incident', incidentId }}
                 mineId={user.mine.mineId!}
                 uploadedBy={user.userId!}
-                location={location}
+                onLocation={setLocation}
                 ensureParent={persist}
               />
             ) : null}

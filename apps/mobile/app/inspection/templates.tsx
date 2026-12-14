@@ -15,8 +15,8 @@ import {
   SkeletonCard,
 } from '@/components/ui';
 import { Icon } from '@/components/Icon';
-import { fetchTemplates, OfflineError } from '@/features/inspection/repository';
-import { startInspectionOffline } from '@/features/inspection/offlineRepo';
+import { OfflineError } from '@/features/inspection/repository';
+import { loadFieldTemplates, startInspectionOffline } from '@/features/inspection/offlineRepo';
 import type { TemplateSummary } from '@/features/inspection/types';
 
 const CATEGORY_ICON: Record<string, Parameters<typeof Icon>[0]['name']> = {
@@ -38,16 +38,17 @@ export default function TemplatesScreen() {
   const clientRefs = useRef<Map<string, string>>(new Map());
 
   const load = useCallback(async () => {
+    if (!user.userId) return;
     setLoading(true);
     setError(null);
     try {
-      setTemplates(await fetchTemplates());
+      setTemplates(await loadFieldTemplates(user.userId));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load templates.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user.userId]);
 
   useEffect(() => {
     void load();
@@ -67,6 +68,7 @@ export default function TemplatesScreen() {
       try {
         const inspectionId = await startInspectionOffline({
           clientRef: ref,
+          checks: template.checks,
           templateId: template.id,
           templateName: template.name,
           inspectionType: template.category.toLowerCase(),
@@ -78,7 +80,7 @@ export default function TemplatesScreen() {
       } catch (e) {
         setError(
           e instanceof OfflineError
-            ? 'You need a connection to start a new inspection. Once started, it works offline.'
+            ? 'Connect to download this inspection template, then try again.'
             : e instanceof Error
               ? e.message
               : 'Could not start the inspection.',

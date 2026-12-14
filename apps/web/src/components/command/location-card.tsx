@@ -7,8 +7,10 @@ import { formatCoords } from '@/lib/format';
  */
 export function LocationCard({
   coords,
+  simulated = false,
 }: {
   coords: { lat: number; lng: number } | null;
+  simulated?: boolean;
 }) {
   if (!coords) {
     return <p className="text-sm text-secondary">No GPS coordinates were captured.</p>;
@@ -21,7 +23,7 @@ export function LocationCard({
           <MapPin className="h-5 w-5" strokeWidth={1.75} />
         </span>
         <div>
-          <p className="cg-label">Captured location</p>
+          <p className="cg-label">{simulated ? 'Simulated location' : 'Captured location'}</p>
           <p className="font-mono text-sm text-primary">{label}</p>
         </div>
       </div>

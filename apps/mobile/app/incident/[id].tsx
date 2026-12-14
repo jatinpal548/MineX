@@ -113,6 +113,7 @@ export default function IncidentDetailScreen() {
 
       <AppText variant="subheading">{inc.title}</AppText>
       <View style={styles.badgeRow}>
+        {inc.urgent ? <StatusBadge label={pendingLocal ? 'Urgent · saved on device' : inc.urgentAcknowledgedAt ? 'Urgent · acknowledged' : 'Urgent · sent'} tone={inc.urgentAcknowledgedAt ? 'safe' : 'critical'} /> : null}
         <StatusBadge label={inc.severity.toUpperCase()} tone={SEV_TONE[inc.severity]} />
         <StatusBadge label={INCIDENT_TYPE_LABEL[inc.type]} tone="neutral" dot={false} />
         <StatusBadge

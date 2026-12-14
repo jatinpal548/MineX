@@ -12,11 +12,11 @@ interface Props {
   showProduct?: boolean;
 }
 
-/** MineX brand blue (matches the design-system info token). */
-const BRAND_BLUE = theme.color.status.info.solid;
+/** MineX brand accent: saffron "X" (matches the web command centre). */
+const BRAND_BLUE = theme.color.accentBright;
 
 /**
- * MineX brand lockup: the dark "Mine" wordmark with a blue "X".
+ * MineX brand lockup: the dark "Mine" wordmark with a saffron "X".
  *
  * `BrandGlyph` renders the standalone "X" mark (two blue strokes) and is kept
  * exported for callers that want the mark without the wordmark.

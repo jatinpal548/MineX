@@ -227,6 +227,7 @@ Legend: **Implemented** = working on real data · **Partial** = works with a def
 | Corrective actions | Implemented | `open → assigned → in_progress → submitted → verified/closed` (+ `rejected`, `overdue`). |
 | Assignment | Implemented | Assign from an inspection by drag-and-drop or from the corrective-action detail form. The server validates the manager's permission and the assignee's mine eligibility. |
 | Command live refresh | Implemented | Supabase Realtime listens for changes to inspections, observations, corrective actions, evidence, notifications and grievances. The shell batches refreshes and shows connection status. |
+| TOTP MFA | Partial | Migration, helper and API endpoints are present. Web sign-in and protected routes do not enforce a TOTP challenge. |
 | Progress notes | Implemented | Recorded to `audit_logs` (no separate notes table). |
 | Closure submission | Implemented | Assignee submits `closure_notes` (+ optional closure evidence). |
 | Verification / rejection | Implemented | Verifier verifies (`verified` + `closed_at`) or rejects with a `rejection_reason`. |
@@ -291,7 +292,7 @@ service-role key that bypasses RLS is never used by application code (see
 | --- | --- |
 | **Roles modelled** | All 15, with definitions, a permission map and a matching DB enum. |
 | **Roles with dedicated UI/workflows** | The two field/oversight personas are exercised end-to-end: **Field Inspector** (MineX Field capture) and **Mine Manager** (MineX Command governance). Other roles authenticate and see the Command Center **filtered by their permission set and mine scope** — there are no separate bespoke dashboards per role. |
-| **Demo accounts provided** | Two: one `FIELD_INSPECTOR`, one `MINE_MANAGER` (see [§23](#23-demo-accounts)). |
+| **Demo accounts provided** | Eight mine-scoped accounts for inspections, management, frontline work, maintenance, safety, contractor work, and HR. See [Demo accounts](#23-demo-accounts). |
 
 The org hierarchy itself — `subsidiaries → regions → mines → departments` — is real data with
 cascade-on-delete and per-level scope resolution in `src/lib/data/context.ts`.
@@ -338,6 +339,14 @@ Login (Supabase Auth)
 4. MineX assigns the linked corrective action or creates one for an open finding. It records the assignment in the audit log and sends an in-app notification. The assignee can open the task under **Corrective Actions** in MineX Field.
 
 The picker lists active user accounts with a current role assignment at the inspection's mine. Apply migration `0009_inspection_assignment.sql` to enable the picker.
+
+### Offer work when the selected worker is busy
+
+Apply `0011_work_dispatch.sql` after the governance and inspection assignment migrations. Assign work from the inspection or corrective-action page. An available person gets the task directly. If they have an active assignment or switched off **Available for work**, MineX offers the task to available workers, maintenance officers and contractors at the same mine. If nobody is available, Command shows an error and preserves the existing task state.
+
+In MineX Field, use **Actions** to set availability and accept or decline offers. The first eligible worker to accept gets the assignment. In Command Center, open **Work Dispatch** to view recipients, responses and deadlines, set mine-specific worker skills and shifts, and re-offer expired or declined work. The default timeout is 24 hours and managers can configure it per action. Verification shows observation and repair photos side by side.
+
+See the [Work Dispatch setup and demo guide](docs/dispatch-setup.md) for the database migrations, scheduled escalation and Android background push setup.
 
 **Online behaviour.** Every write goes directly to Supabase through the signed-in user's JWT; RLS
 decides whether it is allowed. The Command Center reads the same rows live.
@@ -614,7 +623,11 @@ PostgreSQL, hosted by Supabase. Migrations in `supabase/migrations/` run in file
 | `0005_inspection_templates.sql` | **Seed-only.** Adds four inspection templates (Safety & PPE, Electrical Safety, Equipment & Machinery, Environmental Compliance) + checklist items. No schema change. |
 | `0006_governance.sql` | **Additive.** `scoped_profile_ids()`, `eligible_ca_assignees(uuid)`, `notify_governance(uuid,uuid,text)` (`SECURITY DEFINER`) + one extra `profiles` SELECT policy. No tables / columns / enum values added. |
 | `0007_realtime.sql` | Adds selected operational tables to the Supabase Realtime publication. |
+| `0008_mfa.sql` | Adds profile fields for the prototype TOTP and backup-code endpoints. |
 | `0009_inspection_assignment.sql` | Adds the mine-scoped inspection assignee picker RPC. Requires the RLS helper from `0002` and governance functions from `0006`. |
+| `0011_work_dispatch.sql` | Adds worker availability, expiring work offers, atomic dispatch and claim, and in-app notifications. |
+| `0012_dispatch_operations.sql` | Adds dispatch history, decline, timeouts, re-offers, matching rules and the live board. |
+| `0013_dispatch_push.sql` | Adds device token registration and the background push queue. |
 
 ### Table groups (28 tables)
 
@@ -1048,7 +1061,7 @@ npm install         # installs all workspaces into one shared node_modules
 
 For a fresh project, run the files in [`supabase/migrations/`](supabase/migrations/) in numeric order from `0001_init.sql` through `0009_inspection_assignment.sql`, then run `supabase/seed/seed.sql`. In the SQL Editor, paste each complete file in a new query and clear any text selection before running it. Keep the RLS policies from `0002_rls.sql` enabled.
 
-For an existing project, apply pending migrations in order. `0007` registers tables for Realtime and can fail if they are already in the publication. `0009` checks that the functions from `0002` and `0006` exist. If migration history is managed through the Supabase CLI, link the project and use `npx supabase db push`.
+For an existing project, apply pending migrations in order. `0007` registers tables for Realtime and skips tables already in the publication. `0009` checks that the functions from `0002` and `0006` exist. If migration history is managed through the Supabase CLI, link the project and use `npx supabase db push`.
 
 ### 3. Environment variables
 
@@ -1075,10 +1088,7 @@ cp .env.example apps/mobile/.env
 
 ### 4. Demo users & roles
 
-Create the demo login users in **Supabase → Authentication → Users** (see [§23](#23-demo-accounts)),
-then either run `supabase/seed/role_assignments.example.sql` **or** run `npm run demo:reset` (which
-also ensures the two demo accounts, their mine-scoped roles, and the minimal demo dataset — it needs
-`NEXT_PUBLIC_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`).
+Run `npm run demo:accounts` from the repository root after applying the migrations and seeding the Jayant demo mine. It adds the demo accounts and role assignments without resetting inspections, assignments or evidence. It needs `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the environment or `apps/web/.env.local`.
 
 ### 5. Run & verify
 
@@ -1110,15 +1120,24 @@ All commands above are verified against the `scripts` in the root and per-app `p
 
 ## 23. Demo accounts
 
-**DEMO credentials — for evaluation only.** Created via Supabase Auth (or `npm run demo:reset`).
+All eight logins use the seeded **Jayant OC (Demo)** mine. Command and Field must point to the same Supabase project to share assignments.
 
-| Role | Email | Password |
+For Expo development, set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `apps/mobile/.env`. For an Android APK, set those same two public values in the **preview** environment of the **MineX Field** Expo project. Use the project URL and anon/publishable key from the Supabase project where you ran `npm run demo:accounts`. Then run `npm run mobile:apk` from the repository root and install the new APK. An installed APK keeps the Supabase settings it was built with.
+
+| Role | Login | What to show |
 | --- | --- | --- |
-| Field Inspector | `inspector.jayant@coalguard.demo` | `Coalguard#123` |
-| Mine Manager | `manager.jayant@coalguard.demo` | `Coalguard#123` |
+| Mine Manager | `manager.jayant@coalguard.demo` | Review findings and assign corrective actions. |
+| Field Inspector | `inspector.jayant@coalguard.demo` | Capture an inspection, record evidence and submit findings. |
+| Worker 1 | `worker1.jayant@coalguard.demo` | Open Actions and submit closure evidence for an assigned task. |
+| Worker 2 | `worker2.jayant@coalguard.demo` | Show a separate worker queue or demonstrate reassignment. |
+| Maintenance Officer | `maintenance.jayant@coalguard.demo` | Review equipment and handle a maintenance action. |
+| Safety Officer | `safety.jayant@coalguard.demo` | Review a submitted fix and verify or reject it. |
+| Contractor | `contractor.jayant@coalguard.demo` | Open and complete an action assigned to the contractor. |
+| HR Officer | `hr.jayant@coalguard.demo` | Review attendance, contractor workforce and grievances. |
 
-Both are scoped to the demo mine **Jayant OC (Demo)**. No other accounts are provided; `npm run demo:reset`
-actively removes stray `*@coalguard.demo` users that have no role assignment.
+New worker, maintenance, safety, contractor and HR accounts receive generated passwords. The command prints each password once, when it creates the account. Existing passwords are preserved. The original manager and inspector accounts use `Coalguard#123` when newly created.
+
+For the handoff demo, submit a finding as the **Field Inspector**. Open its inspection in Command as the **Mine Manager** and drag the finding onto **Worker 1**. In MineX Field, sign in as that worker, open **Actions** and submit closure evidence. Open the corrective action in Command as the **Safety Officer** and verify or reject it.
 
 ---
 
@@ -1255,6 +1274,7 @@ Priority finding (Command) → create corrective_actions row (status open)
 - **Demo data is synthetic.** GPS, imagery and AI results in the demo must not be treated as real
   operational data.
 - **No automated tests** (unit / integration / e2e) are included.
+- **TOTP MFA is incomplete.** The `/api/auth/mfa/{generate,enable,verify,disable}` endpoints and profile fields are present. Enrollment UI and challenge enforcement in sign-in and protected routes are pending.
 - **`/settings`** is a placeholder.
 
 ---
@@ -1320,7 +1340,7 @@ MineX/
 ├── supabase/
 │   ├── migrations/              0001_init · 0002_rls · 0003_storage · 0004_grants
 │   │                            0005_inspection_templates · 0006_governance
-│   │                            0007_realtime, 0009_inspection_assignment
+│   │                            0007_realtime → 0008_mfa → 0009_inspection_assignment
 │   ├── seed/                    seed.sql · role_assignments.example.sql
 │   │                            demo-seed.mjs (npm run demo:reset) · demo-seed-intelligence.mjs
 │   │                            demo-seed-operations.mjs · demo_reset.sql · assets/*.jpg

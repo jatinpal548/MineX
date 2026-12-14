@@ -21,12 +21,14 @@ export async function ensureMicPermission(): Promise<AudioPermission> {
 }
 
 let activeRecording: Audio.Recording | null = null;
+let starting = false;
 
 export async function startRecording(): Promise<{ ok: true } | { ok: false; reason: 'permission' | 'busy' | 'error' }> {
-  if (activeRecording) return { ok: false, reason: 'busy' };
-  const perm = await ensureMicPermission();
-  if (!perm.granted) return { ok: false, reason: 'permission' };
+  if (activeRecording || starting) return { ok: false, reason: 'busy' };
+  starting = true;
   try {
+    const perm = await ensureMicPermission();
+    if (!perm.granted) return { ok: false, reason: 'permission' };
     await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
     const { recording } = await Audio.Recording.createAsync(
       Audio.RecordingOptionsPresets.HIGH_QUALITY,
@@ -36,6 +38,8 @@ export async function startRecording(): Promise<{ ok: true } | { ok: false; reas
   } catch {
     activeRecording = null;
     return { ok: false, reason: 'error' };
+  } finally {
+    starting = false;
   }
 }
 

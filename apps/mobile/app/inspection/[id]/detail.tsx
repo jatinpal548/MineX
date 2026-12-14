@@ -89,7 +89,7 @@ export default function InspectionDetailScreen() {
   return (
     <Screen scroll contentStyle={{ paddingBottom: insets.bottom + theme.spacing[8] }}>
       <AppHeader
-        title={draft.templateName}
+        title={draft.title}
         showBack
         right={
           <StatusBadge
@@ -179,12 +179,14 @@ export default function InspectionDetailScreen() {
         </View>
       )}
 
-      <SectionHeader title="Location" />
+      <SectionHeader title={draft.title.startsWith('[Simulated] ') ? 'Simulated location' : 'Location'} />
       <AppCard style={styles.card}>
         <View style={styles.locRow}>
           <Icon name="location" size="sm" color={theme.color.textSecondary} />
           <AppText variant="caption" tone="secondary">
-            Not captured.
+            {draft.coords
+              ? `${draft.coords.latitude.toFixed(5)}, ${draft.coords.longitude.toFixed(5)}`
+              : 'Not captured.'}
           </AppText>
         </View>
       </AppCard>

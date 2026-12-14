@@ -16,15 +16,18 @@ export function Panel({
   bodyClassName?: string;
 }) {
   return (
-    <section className={cn('cg-card p-0', className)}>
+    <section className={cn('cg-card animate-fade-up p-0', className)}>
       {(title || actions) && (
         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div className="min-w-0">
             {title ? (
-              <h2 className="text-sm font-semibold tracking-tight text-primary">{title}</h2>
+              <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight text-primary">
+                <span aria-hidden className="h-3.5 w-1 rounded-full bg-gradient-to-b from-accent-400 to-accent-700" />
+                {title}
+              </h2>
             ) : null}
             {description ? (
-              <p className="mt-0.5 text-xs text-secondary">{description}</p>
+              <p className="mt-0.5 pl-3 text-xs text-secondary">{description}</p>
             ) : null}
           </div>
           {actions ? <div className="shrink-0">{actions}</div> : null}

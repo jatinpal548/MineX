@@ -74,7 +74,7 @@ export function FilterBar({
             value={term}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={searchPlaceholder}
-            className="h-9 w-full rounded-md border border-border bg-surface pl-9 pr-3 text-sm outline-none transition-colors focus:border-graphite-400"
+            className="h-9 w-full rounded-md border border-border bg-surface pl-9 pr-3 text-sm text-primary outline-none transition-colors focus:border-accent-500/70 focus:ring-2 focus:ring-accent-500/20"
           />
         </div>
       ) : null}
@@ -89,7 +89,7 @@ export function FilterBar({
               else next.delete(s.key);
             })
           }
-          className="h-9 rounded-md border border-border bg-surface px-2 text-sm outline-none transition-colors focus:border-graphite-400"
+          className="h-9 rounded-md border border-border bg-surface px-2 text-sm text-primary outline-none transition-colors focus:border-accent-500/70 focus:ring-2 focus:ring-accent-500/20"
         >
           <option value="">{s.label}: all</option>
           {s.options.map((o) => (

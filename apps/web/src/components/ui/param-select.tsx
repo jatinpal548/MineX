@@ -27,7 +27,7 @@ export function ParamSelect({
         const qs = next.toString();
         router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
       }}
-      className="h-9 rounded-md border border-border bg-surface px-2 text-sm outline-none transition-colors focus:border-graphite-400"
+      className="h-9 rounded-md border border-border bg-surface px-2 text-sm text-primary outline-none transition-colors focus:border-accent-500/70 focus:ring-2 focus:ring-accent-500/20"
     >
       <option value="">{allLabel}</option>
       {options.map((o) => (

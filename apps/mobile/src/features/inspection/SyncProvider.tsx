@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import {
   createContext,
   useCallback,
@@ -34,7 +35,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [authExpired, setAuthExpired] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const wasOnline = useRef(online);
-  const hadSession = useRef(Boolean(session));
+  const userId = session?.user.id;
 
   const refresh = useCallback(async () => {
     try {
@@ -60,25 +61,32 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     wasOnline.current = online;
   }, [online]);
 
-  // signed back in after an expiry -> clear the flag and resume
+  // Switch the status and retry controls to the signed-in account.
   useEffect(() => {
-    const has = Boolean(session);
-    if (has && !hadSession.current) {
+    setSummary(EMPTY);
+    setAuthExpired(false);
+    if (userId) {
       void (async () => {
         await clearAuthExpired();
         await refresh();
         void runSync();
       })();
     }
-    hadSession.current = has;
-  }, [session, refresh]);
+  }, [userId, refresh]);
 
-  // periodic retry while work is outstanding
   useEffect(() => {
-    if (summary.total === 0 || !online || authExpired) return;
-    const t = setInterval(() => void runSync(), 8000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void runSync().catch(() => {});
+    });
+    return () => subscription.remove();
+  }, []);
+
+  // Retry while runnable work is outstanding. Each operation applies its own backoff.
+  useEffect(() => {
+    if (summary.pending === 0 || !online || authExpired) return;
+    const t = setInterval(() => void runSync().catch(() => {}), 4000);
     return () => clearInterval(t);
-  }, [summary.total, online, authExpired]);
+  }, [summary.pending, online, authExpired]);
 
   const syncNow = useCallback(() => void runSync(), []);
   const retryFailed = useCallback(() => {

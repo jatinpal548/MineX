@@ -83,6 +83,16 @@ async function ensureDir(): Promise<void> {
 /** Compress + persist a local copy. No network. */
 export async function prepareEvidence(image: PendingImage): Promise<PreparedEvidence> {
   const id = newId();
+  if (image.kind === 'video') {
+    const info = await FileSystem.getInfoAsync(image.uri);
+    if (!info.exists || info.size > 12 * 1024 * 1024 || !['video/mp4', 'video/quicktime'].includes(image.mimeType)) {
+      throw new Error('Choose an MP4 or MOV video under 12 MB.');
+    }
+    await ensureDir();
+    const localUri = EVIDENCE_DIR + id + (image.mimeType === 'video/quicktime' ? '.mov' : '.mp4');
+    await FileSystem.copyAsync({ from: image.uri, to: localUri });
+    return { id, localUri, mimeType: image.mimeType, fileSize: info.size, isSimulated: false, capturedAt: image.capturedAt };
+  }
   const compressed = await compressForUpload({
     uri: image.uri,
     width: image.width,
@@ -103,6 +113,7 @@ export async function prepareEvidence(image: PendingImage): Promise<PreparedEvid
 
 export interface UploadPreparedArgs {
   id: string;
+  mimeType?: string;
   localUri: string;
   fileSize: number | null;
   isSimulated: boolean;
@@ -114,7 +125,7 @@ export interface UploadPreparedArgs {
   correctiveActionId?: string | null;
   uploadedBy: string;
   caption?: string | null;
-  location?: { latitude?: number; longitude?: number; accuracy?: number | null } | null;
+  location?: { latitude?: number; longitude?: number; accuracy?: number | null; capturedAt?: string } | null;
 }
 
 export async function uploadPreparedEvidence(args: UploadPreparedArgs): Promise<EvidenceRow> {
@@ -124,7 +135,10 @@ export async function uploadPreparedEvidence(args: UploadPreparedArgs): Promise<
       : args.correctiveActionId != null
         ? `corrective-actions/${args.correctiveActionId}`
         : `${args.inspectionId}/${args.observationId}`;
-  const objectKey = `${args.mineId}/${parentDir}/${args.id}.jpg`;
+  const mimeType = args.mimeType ?? 'image/jpeg';
+  const video = mimeType === 'video/mp4' || mimeType === 'video/quicktime';
+  const fileName = video ? args.id + (mimeType === 'video/quicktime' ? '.mov' : '.mp4') : makeFileName(args.id);
+  const objectKey = `${args.mineId}/${parentDir}/${video ? fileName : args.id + '.jpg'}`;
 
   // 1. bytes from the persistent local copy
   let bytes: ArrayBuffer;
@@ -136,7 +150,7 @@ export async function uploadPreparedEvidence(args: UploadPreparedArgs): Promise<
 
   // 2. Storage upload (idempotent - same key overwrites)
   const { error: upErr } = await supabase.storage.from(BUCKET).upload(objectKey, bytes, {
-    contentType: 'image/jpeg',
+    contentType: mimeType,
     upsert: true,
   });
   if (upErr) fail('Could not upload the photo.', upErr);
@@ -148,10 +162,10 @@ export async function uploadPreparedEvidence(args: UploadPreparedArgs): Promise<
       {
         id: args.id,
         client_ref: args.id,
-        evidence_type: 'photo',
+        evidence_type: video ? 'video' : 'photo',
         storage_path: objectKey,
-        file_name: makeFileName(args.id),
-        mime_type: 'image/jpeg',
+        file_name: fileName,
+        mime_type: mimeType,
         file_size_bytes: args.fileSize,
         is_simulated: args.isSimulated,
         caption: args.caption ?? null,
@@ -159,6 +173,7 @@ export async function uploadPreparedEvidence(args: UploadPreparedArgs): Promise<
         gps_latitude: args.location?.latitude ?? null,
         gps_longitude: args.location?.longitude ?? null,
         location_accuracy_m: args.location?.accuracy ?? null,
+        ...(args.location?.capturedAt ? { location_captured_at: args.location.capturedAt } : {}),
         uploaded_by: args.uploadedBy,
         mine_id: args.mineId,
         inspection_id: args.inspectionId ?? null,
@@ -344,7 +359,7 @@ export async function listEvidenceFor(parent: {
       'id, storage_path, file_name, mime_type, file_size_bytes, is_simulated, caption, captured_at, gps_latitude, gps_longitude, created_at',
     )
     .eq(column, value)
-    .eq('evidence_type', 'photo')
+    .in('evidence_type', ['photo', 'video'])
     .order('created_at', { ascending: true });
   if (error) fail('Could not load evidence.', error);
   return (data ?? []).map((r) => mapRow(r as Record<string, unknown>));

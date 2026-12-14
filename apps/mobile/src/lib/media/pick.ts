@@ -17,7 +17,7 @@ export interface PickOutcome {
   error?: 'permission-blocked' | 'permission-denied' | 'failed';
 }
 
-export async function pickFromLibrary(simulated: boolean): Promise<PickOutcome> {
+export async function pickFromLibrary(simulated: boolean, kind: 'photo' | 'video' = 'photo'): Promise<PickOutcome> {
   const perm = await ensureLibraryPermission();
   if (!perm.granted && !perm.canAskAgain) {
     openSystemSettings();
@@ -26,7 +26,7 @@ export async function pickFromLibrary(simulated: boolean): Promise<PickOutcome> 
 
   try {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+      mediaTypes: [kind === 'video' ? 'videos' : 'images'],
       quality: 1,
       exif: false,
       allowsMultipleSelection: false,
@@ -37,9 +37,10 @@ export async function pickFromLibrary(simulated: boolean): Promise<PickOutcome> 
     return {
       image: {
         uri: asset.uri,
+        kind,
         width: asset.width ?? 0,
         height: asset.height ?? 0,
-        mimeType: asset.mimeType ?? 'image/jpeg',
+        mimeType: asset.mimeType ?? (kind === 'video' ? 'video/mp4' : 'image/jpeg'),
         fileSize: asset.fileSize ?? (await getFileSize(asset.uri)),
         capturedAt: new Date().toISOString(),
         simulated,

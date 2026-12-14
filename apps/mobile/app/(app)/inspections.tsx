@@ -2,7 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
+import { useFieldUser } from '@/hooks/useFieldUser';
 import { theme } from '@/lib/theme';
 import { formatRelativeDay } from '@/lib/datetime';
 import { useI18n } from '@/lib/i18n';
@@ -22,6 +23,8 @@ import { Icon } from '@/components/Icon';
 import type { InspectionListRow } from '@/features/inspection/repository';
 import { deleteDraftOffline, listInspectionsOffline } from '@/features/inspection/offlineRepo';
 import { SyncBadge } from '@/components/inspection/SyncBadge';
+import { useSession } from '@/lib/session';
+import { useSync } from '@/features/inspection/SyncProvider';
 import type { RiskLevel } from '@coalguard/types';
 
 const RISK_TONE: Record<RiskLevel, 'safe' | 'warning' | 'highRisk' | 'critical'> = {
@@ -59,7 +62,7 @@ function DraftCard({
     <AppCard style={styles.card} accessibilityLabel={`Open ${row.templateName ?? row.title}`}>
       <View style={styles.cardTop}>
         <AppText variant="bodyStrong" numberOfLines={2} style={styles.flex}>
-          {row.templateName ?? row.title}
+          {row.title}
         </AppText>
         <IconButton
           icon="remove"
@@ -109,10 +112,10 @@ function SubmittedCard({ row, onPress }: { row: InspectionListRow; onPress: () =
       style={styles.card}
     >
       <AppText variant="bodyStrong" numberOfLines={2}>
-        {row.templateName ?? row.title}
+        {row.title}
       </AppText>
       <View style={styles.badgeRow}>
-        <StatusBadge label={t('list.submitted').toUpperCase()} tone="safe" />
+        <StatusBadge label={row.syncState && row.syncState !== 'synced' ? 'SAVED ON DEVICE' : row.status.replaceAll('_', ' ').toUpperCase()} tone={row.syncState && row.syncState !== 'synced' ? 'info' : 'safe'} />
         {row.syncState === 'queued' || row.syncState === 'syncing' ? (
           <StatusBadge label={t('sync.queued').toUpperCase()} tone="warning" dot={false} />
         ) : row.syncState === 'failed' ? (
@@ -134,27 +137,33 @@ export default function InspectionsScreen() {
   const router = useRouter();
   const { t } = useI18n();
   const tabBarHeight = useBottomTabBarHeight();
+  const { role, loading } = useFieldUser();
+  const { session } = useSession();
+  const inspectorId = session?.user.id;
+  const { state: syncState } = useSync();
+  const [section, setSection] = useState<'submitted' | 'drafts'>('submitted');
   const [rows, setRows] = useState<InspectionListRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async (isRefresh = false) => {
+    if (!inspectorId || role !== 'FIELD_INSPECTOR') return;
     if (isRefresh) setRefreshing(true);
     setError(null);
     try {
-      setRows(await listInspectionsOffline());
+      setRows(await listInspectionsOffline({ inspectorId }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load inspections.');
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [inspectorId, role]);
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      if (syncState !== 'syncing') void load();
+    }, [load, syncState]),
   );
 
   const openRow = (row: InspectionListRow) => {
@@ -190,11 +199,13 @@ export default function InspectionsScreen() {
     const all = rows ?? [];
     return {
       drafts: all.filter((r) => r.status === 'in_progress'),
-      submitted: all.filter((r) => r.status !== 'in_progress'),
+      submitted: all.filter((r) => r.status !== 'in_progress' && r.submittedAt !== null),
     };
   }, [rows]);
 
   const listBottomPad = tabBarHeight + theme.spacing[8];
+  if (loading) return null;
+  if (role !== 'FIELD_INSPECTOR') return <Redirect href="/home" />;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -248,10 +259,15 @@ export default function InspectionsScreen() {
             />
           }
         >
-          {drafts.length > 0 ? (
+          <View style={styles.badgeRow}>
+            <AppButton label={`Submitted (${submitted.length})`} variant={section === 'submitted' ? 'primary' : 'secondary'} onPress={() => setSection('submitted')} />
+            <AppButton label={`Drafts (${drafts.length})`} variant={section === 'drafts' ? 'primary' : 'secondary'} onPress={() => setSection('drafts')} />
+          </View>
+          {section === 'drafts' ? (
             <>
               <SectionHeader title={`${t('list.drafts')} (${drafts.length})`} />
               <View style={styles.section}>
+                {drafts.length === 0 ? <AppText tone="secondary">No drafts on this account.</AppText> : null}
                 {drafts.map((row) => (
                   <View key={row.id} style={busyId === row.id ? styles.busy : undefined}>
                     <DraftCard
@@ -265,10 +281,11 @@ export default function InspectionsScreen() {
             </>
           ) : null}
 
-          {submitted.length > 0 ? (
+          {section === 'submitted' ? (
             <>
               <SectionHeader title={`${t('list.submitted')} (${submitted.length})`} />
               <View style={styles.section}>
+                {submitted.length === 0 ? <AppText tone="secondary">No submitted inspections yet.</AppText> : null}
                 {submitted.map((row) => (
                   <SubmittedCard key={row.id} row={row} onPress={() => openRow(row)} />
                 ))}

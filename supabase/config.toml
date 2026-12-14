@@ -1,5 +1,5 @@
 # Minimal Supabase CLI config for local development.
-# Only needed if you run `supabase start` locally. Cloud usage does not read this.
+# Local defaults and functions deployed through the Supabase CLI.
 project_id = "coalguard"
 
 [db]
@@ -21,3 +21,6 @@ enable_signup = true
 
 [auth.email]
 enable_confirmations = false
+
+[functions.dispatch-maintenance]
+verify_jwt = false

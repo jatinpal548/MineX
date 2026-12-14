@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { DictationButton } from '@/components/inspection/DictationButton';
+import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { hasPermission } from '@coalguard/config';
 import type { CorrectiveActionPriority } from '@coalguard/types';
 import { theme, type StatusTone } from '@/lib/theme';
@@ -20,6 +21,7 @@ import {
   Skeleton,
 } from '@/components/ui';
 import { Icon } from '@/components/Icon';
+import { WorkProof } from '@/components/WorkProof';
 import { ParentEvidenceStrip } from '@/components/inspection/ParentEvidenceStrip';
 import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
 import {
@@ -76,9 +78,9 @@ export default function CorrectiveActionDetailScreen() {
     }
   }, [id]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     void load();
-  }, [load]);
+  }, [load]));
 
   const run = useCallback(
     async (key: string, fn: () => Promise<void>) => {
@@ -170,7 +172,14 @@ export default function CorrectiveActionDetailScreen() {
             </View>
           ) : null}
 
-          {ca.observation ? (
+            {ca.workInstructions ? (
+              <View style={styles.section}>
+                <SectionHeader title="Work instructions" />
+                <AppText variant="body" style={styles.para}>{ca.workInstructions}</AppText>
+              </View>
+            ) : null}
+
+            {ca.observation ? (
             <View style={styles.section}>
               <SectionHeader title={t('ca.relatedObservation')} />
               <AppCard>
@@ -181,15 +190,22 @@ export default function CorrectiveActionDetailScreen() {
                   </AppText>
                 ) : null}
               </AppCard>
+                {ca.mineId && user.userId ? (
+                  <>
+                    <SectionHeader title="Before · observation evidence" />
+                    <ParentEvidenceStrip parent={{ kind: 'observation', observationId: ca.observation.id }}
+                      mineId={ca.mineId} uploadedBy={user.userId} editable={false} />
+                  </>
+                ) : null}
             </View>
           ) : null}
 
           <View style={styles.section}>
-            <SectionHeader title={t('obs.evidence')} />
-            {user.mine.mineId && user.userId ? (
+              <SectionHeader title="After · repair evidence" />
+              {ca.mineId && user.userId ? (
               <ParentEvidenceStrip
                 parent={{ kind: 'corrective_action', correctiveActionId: ca.id }}
-                mineId={user.mine.mineId}
+                  mineId={ca.mineId}
                 uploadedBy={user.userId}
                 editable={canWork}
               />
@@ -207,6 +223,14 @@ export default function CorrectiveActionDetailScreen() {
               />
             ) : null}
           </View>
+
+          {ca.proofPrompt ? (
+            <WorkProof key={ca.id} actionId={ca.id} prompt={ca.proofPrompt} checks={ca.proofChecks}
+              canSubmit={canWork} onSubmitted={load} />
+          ) : null}
+          {submitted && canVerify && ca.proofPrompt ? (
+            <AppText variant="caption">Review the proof checklist in the MineX web dashboard.</AppText>
+          ) : null}
 
           {ca.closureNotes ? (
             <View style={styles.section}>
@@ -266,7 +290,7 @@ export default function CorrectiveActionDetailScreen() {
               />
             </AppCard>
           ) : null}
-          {mode === 'submit' ? (
+          {mode === 'submit' && !ca.proofPrompt ? (
             <AppCard>
               <TextInput
                 value={closureText}
@@ -276,6 +300,7 @@ export default function CorrectiveActionDetailScreen() {
                 multiline
                 style={styles.input}
               />
+              <DictationButton onText={(text) => setClosureText((current) => [current.trim(), text].filter(Boolean).join('\n'))} />
               <AppButton
                 label={busy === 'submit' ? t('state.loading') : t('ca.submitForVerification')}
                 icon="completed"
@@ -284,7 +309,7 @@ export default function CorrectiveActionDetailScreen() {
               />
             </AppCard>
           ) : null}
-          {mode === 'reject' ? (
+          {mode === 'reject' && !ca.proofPrompt ? (
             <AppCard>
               <TextInput
                 value={rejectText}
@@ -346,17 +371,19 @@ export default function CorrectiveActionDetailScreen() {
                   onPress={() => setMode(mode === 'note' ? null : 'note')}
                 />
               </View>
-              <View style={styles.footerBtn}>
-                <AppButton
-                  label={t('ca.submitForVerification')}
-                  size="lg"
-                  fullWidth
-                  onPress={() => setMode(mode === 'submit' ? null : 'submit')}
-                />
-              </View>
+              {!ca.proofPrompt ? (
+                <View style={styles.footerBtn}>
+                  <AppButton
+                    label={t('ca.submitForVerification')}
+                    size="lg"
+                    fullWidth
+                    onPress={() => setMode(mode === 'submit' ? null : 'submit')}
+                  />
+                </View>
+              ) : null}
             </>
           ) : null}
-          {submitted && canVerify ? (
+          {submitted && canVerify && !ca.proofPrompt ? (
             <>
               <View style={styles.footerBtn}>
                 <AppButton

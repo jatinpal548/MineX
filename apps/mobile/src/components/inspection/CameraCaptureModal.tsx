@@ -6,7 +6,8 @@ import { theme } from '@/lib/theme';
 import { AppText, AppButton } from '@/components/ui';
 import { Icon } from '@/components/Icon';
 import { openSystemSettings } from '@/lib/media/permissions';
-import type { PendingImage } from '@/lib/media/types';
+import { captureLocation } from '@/lib/location/capture';
+import type { LocationResult, PendingImage } from '@/lib/media/types';
 
 interface Props {
   visible: boolean;
@@ -24,7 +25,7 @@ export function CameraCaptureModal({ visible, onClose, onCapture }: Props) {
   const cameraRef = useRef<CameraView>(null);
   const [facing, setFacing] = useState<'back' | 'front'>('back');
   const [busy, setBusy] = useState(false);
-  const [shot, setShot] = useState<CameraCapturedPicture | null>(null);
+  const [shot, setShot] = useState<{ picture: CameraCapturedPicture; capturedAt: string; locationFix: Promise<LocationResult> } | null>(null);
 
   const reset = () => {
     setShot(null);
@@ -43,7 +44,7 @@ export function CameraCaptureModal({ visible, onClose, onCapture }: Props) {
         quality: 0.85,
         skipProcessing: false,
       });
-      if (pic) setShot(pic);
+      if (pic) setShot({ picture: pic, capturedAt: new Date().toISOString(), locationFix: captureLocation() });
     } catch {
       // stay on the live view; the user can try again
     } finally {
@@ -54,12 +55,13 @@ export function CameraCaptureModal({ visible, onClose, onCapture }: Props) {
   const usePhoto = () => {
     if (!shot) return;
     onCapture({
-      uri: shot.uri,
-      width: shot.width,
-      height: shot.height,
+      uri: shot.picture.uri,
+      width: shot.picture.width,
+      height: shot.picture.height,
       mimeType: 'image/jpeg',
       fileSize: null,
-      capturedAt: new Date().toISOString(),
+      capturedAt: shot.capturedAt,
+      locationFix: shot.locationFix,
       simulated: false,
       source: 'camera',
     });
@@ -102,7 +104,7 @@ export function CameraCaptureModal({ visible, onClose, onCapture }: Props) {
         ) : shot ? (
           /* ---- still preview ---- */
           <View style={styles.flex}>
-            <Image source={{ uri: shot.uri }} style={styles.flex} resizeMode="contain" />
+            <Image source={{ uri: shot.picture.uri }} style={styles.flex} resizeMode="contain" />
             <SafeAreaView edges={['bottom']} style={styles.previewBar}>
               <View style={styles.previewBtn}>
                 <AppButton

@@ -13,6 +13,7 @@ import type {
 } from '@coalguard/types';
 import { supabase } from '@/lib/supabase';
 import { OfflineError, AuthExpiredError } from '@/features/inspection/repository';
+import { queueSummary } from '@/features/inspection/localStore';
 
 function fail(message: string, cause?: unknown): never {
   const e = cause as { message?: string; code?: string; status?: number } | undefined;
@@ -48,6 +49,7 @@ export interface CorrectiveActionRow {
   assignedToName: string | null;
   assignedById: string | null;
   verifiedByName: string | null;
+  mineId: string | null;
   mineName: string | null;
   observation: { id: string; title: string; risk: RiskLevel } | null;
   /** derived */
@@ -96,6 +98,7 @@ function mapRow(r: Record<string, unknown>): CorrectiveActionRow {
     assignedToName: assignee?.full_name ?? null,
     assignedById: (r.assigned_by as string) ?? null,
     verifiedByName: verifier?.full_name ?? null,
+    mineId: (r.mine_id as string) ?? null,
     mineName: mine?.name ?? null,
     observation: obs?.id ? { id: obs.id, title: obs.title ?? 'Observation', risk: obs.risk ?? 'medium' } : null,
     overdue: !done && daysToDue !== null && daysToDue < 0,
@@ -105,7 +108,7 @@ function mapRow(r: Record<string, unknown>): CorrectiveActionRow {
 
 const SELECT = `
   id, title, description, priority, status, due_date, created_at, assigned_at, submitted_at,
-  assigned_to, assigned_by,
+  assigned_to, assigned_by, mine_id,
   assignee:profiles!corrective_actions_assigned_to_fkey(full_name),
   verifier:profiles!corrective_actions_verified_by_fkey(full_name),
   mine:mines!corrective_actions_mine_id_fkey(name),
@@ -127,6 +130,41 @@ export async function listCorrectiveActions(opts?: {
   return (data ?? []).map((r) => mapRow(r as Record<string, unknown>));
 }
 
+export interface WorkOffer {
+  id: string;
+  title: string;
+  due_date: string | null;
+  expires_at: string;
+}
+
+export async function listWorkOffers(): Promise<WorkOffer[]> {
+  const { data, error } = await supabase.rpc('my_corrective_action_offers');
+  if (error?.code === 'PGRST202') return [];
+  if (error) fail('Could not load work offers.', error);
+  return (data ?? []) as WorkOffer[];
+}
+
+export async function getWorkAvailability(available?: boolean): Promise<boolean | null> {
+  const { data, error } = await supabase.rpc('my_work_dispatch_availability', {
+    p_available: available ?? null,
+  });
+  if (error?.code === 'PGRST202' && available === undefined) return null;
+  if (error) fail('Could not update work availability.', error);
+  return data as boolean | null;
+}
+
+export async function acceptWorkOffer(id: string): Promise<'accepted' | 'busy' | 'unavailable'> {
+  const { data, error } = await supabase.rpc('accept_corrective_action_offer', { p_action: id });
+  if (error) fail('Could not accept this work offer.', error);
+  return data === 'accepted' || data === 'busy' ? data : 'unavailable';
+}
+
+export async function declineWorkOffer(id: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('decline_corrective_action_offer', { p_action: id });
+  if (error) fail('Could not decline this work offer.', error);
+  return data === 'declined';
+}
+
 export function summarise(rows: CorrectiveActionRow[]): CorrectiveActionSummary {
   return {
     open: rows.filter((r) => OPEN_STATUSES.includes(r.status)).length,
@@ -139,6 +177,9 @@ export function summarise(rows: CorrectiveActionRow[]): CorrectiveActionSummary 
 }
 
 export interface CorrectiveActionDetail extends CorrectiveActionRow {
+  proofPrompt: string | null;
+  proofChecks: string[];
+  workInstructions: string | null;
   closureNotes: string | null;
   rejectionReason: string | null;
   observationDescription: string | null;
@@ -149,7 +190,7 @@ export async function getCorrectiveActionDetail(id: string): Promise<CorrectiveA
   const { data, error } = await supabase
     .from('corrective_actions')
     .select(
-      `${SELECT}, closure_notes, rejection_reason, verified_at, closed_at,
+      `${SELECT}, work_instructions, proof_prompt, proof_checks, closure_notes, rejection_reason, verified_at, closed_at,
        observation:observations!corrective_actions_observation_id_fkey(id, title, risk, description)`,
     )
     .eq('id', id)
@@ -176,6 +217,8 @@ export async function getCorrectiveActionDetail(id: string): Promise<CorrectiveA
     'corrective_action.verified': 'Verified & closed',
     'corrective_action.rejected': 'Rejected',
     'corrective_action.note': 'Note added',
+    'corrective_action.proof_submitted': 'Work proof submitted',
+    'corrective_action.proof_reviewed': 'Work proof reviewed',
   };
   const timeline: CorrectiveActionDetail['timeline'] = [
     { key: 'created', label: 'Created', at: base.createdAt },
@@ -194,6 +237,9 @@ export async function getCorrectiveActionDetail(id: string): Promise<CorrectiveA
 
   return {
     ...base,
+    proofPrompt: (r.proof_prompt as string | null) ?? null,
+    proofChecks: (r.proof_checks as string[] | null) ?? [],
+    workInstructions: (r.work_instructions as string) ?? null,
     closureNotes: (r.closure_notes as string) ?? null,
     rejectionReason: (r.rejection_reason as string) ?? null,
     observationDescription: (obs?.description as string) ?? null,
@@ -238,7 +284,10 @@ export async function startCorrectiveAction(row: CorrectiveActionRow, actorId: s
     .from('corrective_actions')
     .update({ status: 'in_progress' })
     .eq('id', row.id)
-    .in('status', ['assigned', 'rejected', 'overdue']);
+    .eq('assigned_to', actorId)
+    .in('status', ['assigned', 'rejected', 'overdue'])
+    .select('id')
+    .single();
   if (error) fail('Could not start the corrective action.', error);
   await writeAudit({ caId: row.id, mineId: null, action: 'corrective_action.status', actorId, note: 'Started' });
 }
@@ -265,7 +314,11 @@ export async function addCorrectiveActionNote(
   const { error } = await supabase
     .from('corrective_actions')
     .update({ closure_notes: next })
-    .eq('id', row.id);
+    .eq('id', row.id)
+    .eq('assigned_to', actorId)
+    .in('status', ['assigned', 'in_progress', 'rejected', 'overdue'])
+    .select('id')
+    .single();
   if (error) fail('Could not save the note.', error);
   await writeAudit({ caId: row.id, mineId: null, action: 'corrective_action.note', actorId, note: note.trim() });
 }
@@ -276,6 +329,10 @@ export async function submitCorrectiveAction(
   closureNotes: string,
   actorId: string,
 ): Promise<void> {
+  const uploads = await queueSummary(row.id);
+  if (uploads.failed > 0) throw new Error('An evidence upload failed. Retry sync before submitting.');
+  if (uploads.total > 0) throw new Error('Evidence is still uploading. Try again once sync finishes.');
+
   const { error } = await supabase
     .from('corrective_actions')
     .update({
@@ -284,7 +341,10 @@ export async function submitCorrectiveAction(
       closure_notes: closureNotes.trim() || null,
     })
     .eq('id', row.id)
-    .in('status', ['assigned', 'in_progress', 'rejected', 'overdue']);
+    .eq('assigned_to', actorId)
+    .in('status', ['assigned', 'in_progress', 'rejected', 'overdue'])
+    .select('id')
+    .single();
   if (error) fail('Could not submit the corrective action.', error);
   await writeAudit({
     caId: row.id,

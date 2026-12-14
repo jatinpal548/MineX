@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { isSupabaseConfigured } from '@/lib/env';
 import { clearFieldUserCache } from '@/hooks/fieldUserCache';
+import { unregisterWorkPush } from '@/lib/work-push';
 
 interface SessionContextValue {
   session: Session | null;
@@ -38,6 +39,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       loading,
       configured: isSupabaseConfigured,
       signOut: async () => {
+        if (session) await unregisterWorkPush(session.user.id).catch(() => {});
         await supabase.auth.signOut();
         // Drop the cached field-user context so a different account on this
         // device never briefly sees the previous user's mine.

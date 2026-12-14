@@ -15,6 +15,8 @@ export interface PendingImage {
   simulated: boolean;
   /** how it was obtained */
   source: 'camera' | 'library' | 'simulated';
+  kind?: 'photo' | 'video';
+  locationFix?: Promise<LocationResult>;
 }
 
 export type LocationStatus = 'captured' | 'denied' | 'blocked' | 'unavailable' | 'timeout' | 'idle';

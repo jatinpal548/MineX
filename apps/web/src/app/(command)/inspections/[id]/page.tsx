@@ -5,7 +5,6 @@ import { ArrowLeft } from 'lucide-react';
 import type { InspectionItemResponse } from '@coalguard/types';
 import { getInspectionDetail } from '@/lib/data/inspections';
 import { getSessionUser } from '@/lib/auth';
-import { getInspectionAssignees } from '@/lib/data/governance';
 import { caCapabilities } from '@/lib/data/ca-permissions';
 import { InspectionAssignment } from '@/components/command/governance/inspection-assignment';
 import { OBSERVATION_OPEN_STATUSES } from '@/lib/status';
@@ -37,15 +36,9 @@ export default async function InspectionDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const assignment = getSessionUser().then(async (user) => ({
-    user,
-    assignees: user?.permissions.includes('corrective_action:assign')
-      ? await getInspectionAssignees(id)
-      : [],
-  }));
-  const [insp, { user, assignees }] = await Promise.all([
+  const [insp, user] = await Promise.all([
     getInspectionDetail(id).catch(() => null),
-    assignment,
+    getSessionUser(),
   ]);
   if (!insp) notFound();
 
@@ -87,12 +80,8 @@ export default async function InspectionDetailPage({
 
       {issues.length > 0 ? (
         <Panel title="Assign inspection issues">
-          {assignees?.length ? (
-            <InspectionAssignment inspectionId={id} defaultDueDate={defaultDueDate} assignees={assignees}
+            <InspectionAssignment inspectionId={id} defaultDueDate={defaultDueDate}
               issues={issues.map((issue) => ({ id: issue.id, title: issue.title, assigneeName: issue.correctiveAction?.assigneeName ?? null }))} />
-          ) : (
-            <p className="text-sm text-secondary">{assignees ? 'No active assignees are available for this mine.' : 'Assignees could not be loaded.'}</p>
-          )}
         </Panel>
       ) : null}
 
@@ -156,6 +145,7 @@ export default async function InspectionDetailPage({
                       </Link>
                       <RiskTag risk={o.risk} />
                     </div>
+                    {o.photoException ? <p className="mt-1 text-sm text-secondary">Photography exception: {o.photoException}</p> : null}
                     {o.description ? (
                       <p className="mt-1 line-clamp-2 text-sm text-secondary">{o.description}</p>
                     ) : null}
@@ -208,7 +198,7 @@ export default async function InspectionDetailPage({
           </Panel>
 
           <Panel title="Location">
-            <LocationCard coords={insp.coords} />
+            <LocationCard coords={insp.coords} simulated={insp.title.startsWith('[Simulated] ')} />
           </Panel>
         </div>
       </div>

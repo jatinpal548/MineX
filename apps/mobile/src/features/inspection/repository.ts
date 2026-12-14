@@ -41,6 +41,7 @@ function classify(cause: unknown): 'network' | 'auth' | 'server' {
   const msg = (e?.message ?? '').toLowerCase();
   if (
     e?.name === 'AbortError' ||
+    (typeof e?.status === 'number' && e.status >= 500) ||
     msg.includes('network request failed') ||
     msg.includes('failed to fetch') ||
     msg.includes('fetch failed') ||
@@ -92,23 +93,36 @@ export async function fetchTemplates(): Promise<TemplateSummary[]> {
   const { data, error } = await supabase
     .from('inspection_templates')
     .select(
-      'id, name, description, applies_to_dept_type, is_active, inspection_checklist_items(count)',
+      'id, name, description, applies_to_dept_type, is_active, inspection_checklist_items(id, section, prompt, guidance, is_mandatory, sort_order, condition_on_sort_order)',
     )
     .eq('is_active', true)
     .order('name');
   if (error) fail('Could not load inspection templates.', error);
 
   return (data ?? []).map((row: Record<string, unknown>) => {
-    const countRel = row.inspection_checklist_items as { count: number }[] | undefined;
+    const checks = ((row.inspection_checklist_items ?? []) as Record<string, unknown>[]).map(mapTemplateCheck).sort((a, b) => a.sortOrder - b.sortOrder);
     const dept = (row.applies_to_dept_type as string) ?? 'operations';
     return {
       id: row.id as string,
       name: row.name as string,
       description: (row.description as string) ?? null,
       category: CATEGORY_LABEL[dept] ?? 'General',
-      itemCount: countRel?.[0]?.count ?? 0,
+      itemCount: checks.length,
+      checks,
     };
   });
+}
+
+function mapTemplateCheck(row: Record<string, unknown>): TemplateSummary['checks'][number] {
+  return {
+    checklistItemId: row.id as string,
+    section: (row.section as string) ?? 'General',
+    prompt: row.prompt as string,
+    guidance: (row.guidance as string) ?? null,
+    isMandatory: Boolean(row.is_mandatory),
+    sortOrder: (row.sort_order as number) ?? 0,
+    conditionOnSortOrder: (row.condition_on_sort_order as number | null) ?? null,
+  };
 }
 
 /* ---------------------------- start / resume -------------------------- */
@@ -158,11 +172,11 @@ export async function startInspection(args: StartArgs): Promise<string> {
 
 /* ------------------------------- fetch draft -------------------------- */
 
-export async function fetchDraft(inspectionId: string): Promise<InspectionDraft> {
+export async function fetchDraft(inspectionId: string, cachedItems: DraftChecklistItem[] = []): Promise<InspectionDraft> {
   const { data: insp, error: iErr } = await supabase
     .from('inspections')
     .select(
-      'id, title, status, template_id, mine_id, inspector_id, started_at, submitted_at, overall_risk, inspection_templates(name)',
+      'id, title, status, template_id, mine_id, inspector_id, started_at, submitted_at, overall_risk, gps_latitude, gps_longitude, inspection_templates(name)',
     )
     .eq('id', inspectionId)
     .maybeSingle();
@@ -175,7 +189,7 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
     templateId
       ? supabase
           .from('inspection_checklist_items')
-          .select('id, section, prompt, guidance, is_mandatory, sort_order')
+          .select('id, section, prompt, guidance, is_mandatory, sort_order, condition_on_sort_order')
           .eq('template_id', templateId)
           .order('sort_order')
       : Promise.resolve({ data: [], error: null }),
@@ -186,7 +200,7 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
     supabase
       .from('observations')
       .select(
-        'id, inspection_item_id, title, description, category, risk, ai_analysis_id, gps_latitude, gps_longitude, corrective_actions(id, priority), evidence(count)',
+        'id, inspection_item_id, title, description, category, risk, photo_exception, ai_analysis_id, gps_latitude, gps_longitude, corrective_actions(id, priority), evidence(id, evidence_type, gps_latitude, gps_longitude, is_simulated)',
       )
       .eq('inspection_id', inspectionId),
   ]);
@@ -196,29 +210,42 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
 
   const saved = (savedRes.data ?? []) as Record<string, unknown>[];
   const byChecklistId = new Map<string, Record<string, unknown>>();
-  const legacy: Record<string, unknown>[] = [];
   for (const s of saved) {
     const cid = s.checklist_item_id as string | null;
     if (cid) byChecklistId.set(cid, s);
-    else legacy.push(s);
   }
 
   const blueprint = (blueprintRes.data ?? []) as Record<string, unknown>[];
+  const cachedId = new Map(cachedItems.map((item) => [item.checklistItemId, item.id]));
+  const used = new Set<string>();
   const items: DraftChecklistItem[] = blueprint.map((b) => {
     const existing = byChecklistId.get(b.id as string);
+    if (existing) used.add(existing.id as string);
     return {
-      id: (existing?.id as string) ?? newId(),
-      checklistItemId: b.id as string,
-      section: (b.section as string) ?? 'General',
-      prompt: b.prompt as string,
-      guidance: (b.guidance as string) ?? null,
-      isMandatory: Boolean(b.is_mandatory),
-      sortOrder: (b.sort_order as number) ?? 0,
+      id: (existing?.id as string) ?? cachedId.get(b.id as string) ?? newId(),
+      ...mapTemplateCheck(b),
       response: (existing?.response as DraftChecklistItem['response']) ?? null,
       notes: (existing?.notes as string) ?? '',
       observationId: null,
     };
   });
+  for (const row of saved) {
+    const id = row.id as string;
+    if (used.has(id)) continue;
+    items.push({
+      id,
+      checklistItemId: (row.checklist_item_id as string | null) ?? null,
+      section: (row.section as string) ?? 'General',
+      prompt: row.prompt as string,
+      guidance: null,
+      isMandatory: false,
+      sortOrder: (row.sort_order as number) ?? 0,
+      response: (row.response as DraftChecklistItem['response']) ?? null,
+      notes: (row.notes as string) ?? '',
+      observationId: null,
+    });
+  }
+  items.sort((a, b) => a.sortOrder - b.sortOrder);
 
   const obsRows = (obsRes.data ?? []) as Record<string, unknown>[];
 
@@ -241,6 +268,7 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
     const ca = (o.corrective_actions as { id: string; priority: CorrectiveActionPriority }[])?.[0];
     const ai = o.ai_analysis_id ? analysisById.get(o.ai_analysis_id as string) : undefined;
     const recs = ai?.recommendations;
+    const evidence = (o.evidence ?? []) as { id: string; evidence_type: string; is_simulated: boolean; gps_latitude: number | null; gps_longitude: number | null }[];
     const output = ai?.output as
       { source?: DraftObservation['aiSource']; simulated?: boolean } | undefined;
     return {
@@ -258,8 +286,11 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
       aiSource: output?.source ?? null,
       correctiveActionId: ca?.id ?? null,
       correctiveActionPriority: ca?.priority ?? null,
-      evidenceCount: (o.evidence as { count: number }[] | undefined)?.[0]?.count ?? 0,
-      hasLocation: o.gps_latitude != null && o.gps_longitude != null,
+      evidenceIds: evidence.map((entry) => entry.id),
+      evidenceCount: evidence.filter((entry) => entry.evidence_type === 'photo' && !entry.is_simulated).length,
+      voiceCount: evidence.filter((entry) => entry.evidence_type === 'voice_note').length,
+      photoException: (o.photo_exception as string | null) ?? null,
+      hasLocation: (o.gps_latitude != null && o.gps_longitude != null) || evidence.some((entry) => entry.gps_latitude != null && entry.gps_longitude != null),
     };
   });
 
@@ -274,6 +305,9 @@ export async function fetchDraft(inspectionId: string): Promise<InspectionDraft>
   return {
     id: insp.id as string,
     title: insp.title as string,
+    coords: typeof insp.gps_latitude === 'number' && typeof insp.gps_longitude === 'number'
+      ? { latitude: insp.gps_latitude, longitude: insp.gps_longitude }
+      : null,
     status: insp.status as InspectionDraft['status'],
     templateId,
     templateName:
@@ -328,6 +362,8 @@ interface CreateObservationArgs {
   description: string;
   category: string | null;
   occurredAt?: string;
+  risk?: RiskLevel | null;
+  photoException?: string | null;
   gpsLatitude?: number | null;
   gpsLongitude?: number | null;
 }
@@ -352,7 +388,8 @@ export async function createObservation(args: CreateObservationArgs): Promise<st
         title: args.title.trim(),
         description: args.description.trim() || null,
         category: args.category,
-        status: 'open',
+        ...(args.risk ? { risk: args.risk } : {}),
+        ...(args.photoException !== undefined ? { photo_exception: args.photoException } : {}),
         occurred_at: args.occurredAt ?? new Date().toISOString(),
         sync_status: 'synced',
         ...gps,
@@ -470,7 +507,11 @@ export async function createCorrectiveAction(args: {
 /* ------------------------------- submit --------------------------- */
 
 export async function submitInspection(draft: InspectionDraft): Promise<InspectionDraft> {
-  if (draft.status === 'submitted') return draft;
+  const { data: current, error: readError } = await supabase.from('inspections')
+    .select('status, submitted_at').eq('id', draft.id).single();
+  if (readError) fail('Could not check the inspection status.', readError);
+  if (current?.submitted_at) return { ...draft, status: 'submitted', submittedAt: current.submitted_at };
+  if (current?.status !== 'in_progress') throw new Error('This inspection is no longer an active draft.');
 
   // 1. flush any unsaved checklist answers first (safe to retry)
   await saveResponses(draft.id, draft.items);
@@ -483,7 +524,7 @@ export async function submitInspection(draft: InspectionDraft): Promise<Inspecti
     `${draft.observations.length} observation(s) raised.`;
 
   // 3. finalise the inspection row
-  const { error } = await supabase
+  const { data: submitted, error } = await supabase
     .from('inspections')
     .update({
       status: 'submitted',
@@ -492,21 +533,18 @@ export async function submitInspection(draft: InspectionDraft): Promise<Inspecti
       summary,
     })
     .eq('id', draft.id)
-    .eq('status', 'in_progress'); // guard: never re-submit
-  if (error) fail('Could not submit the inspection. Your answers are saved - try again.', error);
-
-  // 4. flag high/critical observations as needing action (best-effort)
-  const needsAction = draft.observations
-    .filter((o) => o.risk === 'high' || o.risk === 'critical')
-    .map((o) => o.id);
-  if (needsAction.length > 0) {
-    await supabase.from('observations').update({ status: 'action_required' }).in('id', needsAction);
+    .eq('status', 'in_progress').select('submitted_at').single();
+  if (error) {
+    const confirmed = await supabase.from('inspections').select('submitted_at').eq('id', draft.id).maybeSingle();
+    if (confirmed.data?.submitted_at) return { ...draft, status: 'submitted', submittedAt: confirmed.data.submitted_at, overallRisk: overall };
+    if (error.code === 'P0001') throw new Error(error.message);
+    fail('Could not submit the inspection. Your answers are saved - try again.', error);
   }
 
   return {
     ...draft,
     status: 'submitted',
-    submittedAt: new Date().toISOString(),
+    submittedAt: submitted?.submitted_at ?? null,
     overallRisk: overall,
   };
 }
@@ -558,8 +596,8 @@ export interface InspectionListRow {
   hasLocation?: boolean;
 }
 
-export async function fetchInspectionList(): Promise<InspectionListRow[]> {
-  const { data, error } = await supabase
+export async function fetchInspectionList(inspectorId?: string): Promise<InspectionListRow[]> {
+  const query = supabase
     .from('inspections')
     .select(
       'id, title, status, overall_risk, created_at, submitted_at, inspection_templates(name), observations(count)',
@@ -567,6 +605,7 @@ export async function fetchInspectionList(): Promise<InspectionListRow[]> {
     .neq('status', 'cancelled')
     .order('created_at', { ascending: false })
     .limit(50);
+  const { data, error } = await (inspectorId ? query.eq('inspector_id', inspectorId) : query);
   if (error) fail('Could not load inspections.', error);
 
   return (data ?? []).map((row: Record<string, unknown>) => ({

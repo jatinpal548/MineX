@@ -30,6 +30,7 @@ import { useInspection } from '@/features/inspection/InspectionContext';
 import { deleteDraftOffline, saveResponsesOffline } from '@/features/inspection/offlineRepo';
 import { SyncBadge } from '@/components/inspection/SyncBadge';
 import {
+  applicableItems,
   computeProgress,
   type ChecklistResponse,
   type DraftChecklistItem,
@@ -74,7 +75,24 @@ export default function ChecklistScreen() {
     [],
   );
 
+  const sections = useMemo(() => {
+    const grouped = new Map<string, DraftChecklistItem[]>();
+    for (const item of applicableItems(draft?.items ?? [])) {
+      const group = grouped.get(item.section) ?? [];
+      group.push(item);
+      grouped.set(item.section, group);
+    }
+    return [...grouped];
+  }, [draft?.items]);
+
   const progress = useMemo(() => computeProgress(draft?.items ?? []), [draft?.items]);
+  useEffect(() => {
+    if (!draft || draft.status !== 'in_progress') return;
+    const timer = setTimeout(() => {
+      void saveResponsesOffline(draft.id, draft.items).then(() => setLastSavedAt(new Date())).catch(() => {});
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [draft]);
 
   // If this inspection is no longer an editable draft, leave the checklist for
   // its detail view. This MUST run as an effect - calling router.replace during
@@ -97,8 +115,7 @@ export default function ChecklistScreen() {
   }, [saveProgress]);
 
   const onSaveExit = useCallback(async () => {
-    await onSave();
-    router.replace('/inspections');
+    if (await onSave()) router.replace('/inspections');
   }, [onSave, router]);
 
   const onDelete = useCallback(() => {
@@ -132,6 +149,11 @@ export default function ChecklistScreen() {
     },
     [router, id],
   );
+
+  const onRespond = useCallback((itemId: string, response: ChecklistResponse) => {
+    setResponse(itemId, response);
+    if (response === 'not_ok') goToObservation(itemId);
+  }, [setResponse, goToObservation]);
 
   /* --------------------------- loading / error --------------------------- */
 
@@ -211,6 +233,7 @@ export default function ChecklistScreen() {
               </View>
             }
           />
+          <AppText variant="caption" tone="secondary">{pct}% complete</AppText>
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${pct}%` }]} />
           </View>
@@ -235,17 +258,21 @@ export default function ChecklistScreen() {
           keyboardDismissMode="on-drag"
           overScrollMode="always"
         >
-          {draft.items.map((item, index) => (
-            <View key={item.id} style={index > 0 ? styles.itemGap : undefined}>
-              <ChecklistItemCard
-                item={item}
-                index={index}
-                onRespond={setResponse}
-                onNotes={setNotes}
-                onObservation={goToObservation}
-              />
-            </View>
-          ))}
+          {sections.map(([section, items]) => {
+            const answered = items.filter((item) => item.response).length;
+            return (
+              <View key={section} style={styles.itemGap}>
+                <AppText variant="heading">{section}</AppText>
+                <AppText variant="caption" tone="secondary">{answered}/{items.length} answered · {Math.round(100 * answered / items.length)}%</AppText>
+                {items.map((item, index) => (
+                  <View key={item.id} style={styles.itemGap}>
+                    <ChecklistItemCard item={item} index={index} onRespond={onRespond}
+                      onNotes={setNotes} onObservation={goToObservation} />
+                  </View>
+                ))}
+              </View>
+            );
+          })}
         </ScrollView>
 
         {/* footer - a real flex sibling (never overlays the list); its bottom

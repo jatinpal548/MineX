@@ -3,6 +3,11 @@
  * `records` + `sync_queue` tables (see src/lib/db). No React here.
  */
 import { getDb } from '@/lib/db';
+import { supabase } from '@/lib/supabase';
+
+async function currentOwner() {
+  return (await supabase.auth.getSession()).data.session?.user.id ?? null;
+}
 
 export type RecordKind =
   | 'inspection'
@@ -156,7 +161,15 @@ export async function clearInspectionLocal(inspectionId: string): Promise<void> 
 
 /* ------------------------------ sync queue -------------------------- */
 
-export async function enqueue(args: {
+let pendingEnqueue = Promise.resolve();
+
+export function enqueue(args: Parameters<typeof writeQueue>[0]): Promise<void> {
+  const pending = pendingEnqueue.then(() => writeQueue(args));
+  pendingEnqueue = pending.catch(() => {});
+  return pending;
+}
+
+async function writeQueue(args: {
   op: SyncOp;
   kind: RecordKind;
   recordId: string;
@@ -164,24 +177,27 @@ export async function enqueue(args: {
   args: unknown;
   dependsOn?: string | null;
 }): Promise<void> {
+  const ownerId = await currentOwner();
+  if (!ownerId) throw new Error('Sign in to save changes for sync.');
   const db = await getDb();
   // de-dupe: if a pending op for the same record+op already exists, replace its args
   const existing = await db.getFirstAsync<{ seq: number }>(
-    "SELECT seq FROM sync_queue WHERE record_id = ? AND op = ? AND status = 'pending'",
+    "SELECT seq FROM sync_queue WHERE record_id = ? AND op = ? AND owner_id = ? AND status = 'pending'",
     args.recordId,
     args.op,
+    ownerId,
   );
   if (existing) {
-    await db.runAsync(
-      'UPDATE sync_queue SET args = ?, attempts = 0, last_error = NULL WHERE seq = ?',
+    const result = await db.runAsync(
+      "UPDATE sync_queue SET args = ?, attempts = 0, last_error = NULL, retry_at = 0 WHERE seq = ? AND status = 'pending'", 
       JSON.stringify(args.args),
       existing.seq,
     );
-    return;
+    if (result.changes > 0) return;
   }
   await db.runAsync(
-    `INSERT INTO sync_queue (op, kind, record_id, inspection_id, args, depends_on, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO sync_queue (op, kind, record_id, inspection_id, args, depends_on, created_at, owner_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     args.op,
     args.kind,
     args.recordId,
@@ -189,6 +205,7 @@ export async function enqueue(args: {
     JSON.stringify(args.args),
     args.dependsOn ?? null,
     new Date().toISOString(),
+    ownerId,
   );
 }
 
@@ -209,22 +226,36 @@ function mapOp(r: Record<string, unknown>): QueueOp {
 }
 
 /** Next op to run: lowest seq, pending, under the attempt cap, deps satisfied. */
-export async function nextRunnableOp(): Promise<QueueOp | null> {
+export async function nextRunnableOp(ownerId: string): Promise<QueueOp | null> {
   const db = await getDb();
   const rows = await db.getAllAsync<Record<string, unknown>>(
-    "SELECT * FROM sync_queue WHERE status = 'pending' AND attempts < ? ORDER BY seq ASC",
-    SYNC_MAX_ATTEMPTS,
+    `SELECT q.* FROM sync_queue q
+     WHERE q.owner_id = ? AND q.status = 'pending' AND q.attempts < ? AND q.retry_at <= ?
+       AND NOT EXISTS (
+         SELECT 1 FROM sync_queue earlier
+         WHERE earlier.owner_id = q.owner_id AND earlier.inspection_id = q.inspection_id
+           AND earlier.seq < q.seq AND earlier.status <> 'done'
+       )
+     ORDER BY q.seq ASC`,
+    ownerId, SYNC_MAX_ATTEMPTS, Date.now(),
   );
   for (const raw of rows) {
     const op = mapOp(raw);
     if (!op.dependsOn) return op;
     const dep = await db.getFirstAsync<{ status: string }>(
-      "SELECT status FROM sync_queue WHERE record_id = ? AND status != 'done' LIMIT 1",
+      "SELECT status FROM sync_queue WHERE record_id = ? AND owner_id = ? AND seq < ? AND status != 'done' LIMIT 1",
       op.dependsOn,
+      ownerId,
+      op.seq,
     );
     if (!dep) return op; // all ops for the dependency are done
   }
   return null;
+}
+
+export async function recoverInterruptedOps(): Promise<void> {
+  const db = await getDb();
+  await db.runAsync("UPDATE sync_queue SET status = 'pending' WHERE status = 'syncing'");
 }
 
 export async function markOp(seq: number, status: QueueOp['status']): Promise<void> {
@@ -232,12 +263,13 @@ export async function markOp(seq: number, status: QueueOp['status']): Promise<vo
   await db.runAsync('UPDATE sync_queue SET status = ? WHERE seq = ?', status, seq);
 }
 
-export async function failOp(seq: number, error: string, terminal: boolean): Promise<void> {
+export async function failOp(seq: number, error: string, terminal: boolean, retryAt: number): Promise<void> {
   const db = await getDb();
   await db.runAsync(
-    'UPDATE sync_queue SET attempts = attempts + 1, last_error = ?, status = ? WHERE seq = ?',
+    'UPDATE sync_queue SET attempts = attempts + 1, last_error = ?, status = ?, retry_at = ? WHERE seq = ?',
     error,
     terminal ? 'failed' : 'pending',
+    retryAt,
     seq,
   );
 }
@@ -248,9 +280,12 @@ export async function requeueOp(seq: number): Promise<void> {
 }
 
 export async function retryFailedOps(): Promise<void> {
+  const ownerId = await currentOwner();
+  if (!ownerId) return;
   const db = await getDb();
   await db.runAsync(
-    "UPDATE sync_queue SET status = 'pending', attempts = 0 WHERE status = 'failed'",
+    "UPDATE sync_queue SET status = 'pending', attempts = 0, retry_at = 0 WHERE status = 'failed' AND owner_id = ?",
+    ownerId,
   );
 }
 
@@ -262,9 +297,10 @@ export interface QueueSummary {
 }
 
 export async function queueSummary(inspectionId?: string): Promise<QueueSummary> {
+  const ownerId = await currentOwner();
   const db = await getDb();
-  const where = inspectionId ? 'WHERE inspection_id = ?' : '';
-  const params = inspectionId ? [inspectionId] : [];
+  const where = inspectionId ? 'WHERE owner_id = ? AND inspection_id = ?' : 'WHERE owner_id = ?';
+  const params = inspectionId ? [ownerId, inspectionId] : [ownerId];
   const rows = await db.getAllAsync<{ status: string; n: number }>(
     `SELECT status, COUNT(*) n FROM sync_queue ${where} GROUP BY status`,
     ...params,
@@ -277,6 +313,11 @@ export async function queueSummary(inspectionId?: string): Promise<QueueSummary>
     if (r.status !== 'done') s.total += r.n;
   }
   return s;
+}
+
+export async function pruneCompletedOps(inspectionId: string, ownerId: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync("DELETE FROM sync_queue WHERE inspection_id = ? AND owner_id = ? AND status = 'done'", inspectionId, ownerId);
 }
 
 export async function opsForInspection(inspectionId: string): Promise<QueueOp[]> {

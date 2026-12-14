@@ -19,7 +19,7 @@ export function RefreshButton({ label = 'Refresh' }: { label?: string }) {
       onClick={() => startTransition(() => router.refresh())}
       disabled={pending}
       className={cn(
-        'inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-medium text-primary transition-colors hover:bg-surface-muted',
+        'inline-flex h-10 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-medium text-primary transition-colors hover:bg-surface-muted',
         'disabled:opacity-60',
       )}
     >

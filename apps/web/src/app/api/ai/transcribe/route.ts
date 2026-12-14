@@ -38,6 +38,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
   }
 
+  if (request.headers.get('content-type')?.startsWith('multipart/form-data')) {
+    const maxAudioBytes = 3_500_000;
+    const length = Number(request.headers.get('content-length'));
+    if (!length || length > maxAudioBytes + 4096) return NextResponse.json({ error: 'Recording is missing or too large.' }, { status: 413 });
+    try {
+      const form = await request.formData();
+      const audio = form.get('audio');
+      if (!(audio instanceof File) || !audio.size || audio.size > maxAudioBytes ||
+          !['audio/mp4', 'audio/m4a', 'audio/x-m4a'].includes(audio.type)) {
+        return NextResponse.json({ error: 'Expected an M4A recording.' }, { status: 400 });
+      }
+      const hint = form.get('languageHint');
+      const provider = getTranscriptionProvider();
+      return NextResponse.json(await provider.transcribeAudio({
+        bytes: new Uint8Array(await audio.arrayBuffer()), mimeType: audio.type, languageHint: typeof hint === 'string' ? hint : null,
+      }));
+    } catch {
+      return NextResponse.json({ available: false, simulated: false, provider: 'none' });
+    }
+  }
+
   let body: { evidenceId?: unknown; languageHint?: unknown };
   try {
     body = (await request.json()) as typeof body;

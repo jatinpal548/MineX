@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Lets a production build run beside a live dev server (NEXT_DIST_DIR=.next-build).
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   // react-leaflet v4 re-initialises its map container under React 18 StrictMode's
   // dev-only double-effect ("Map container is already initialized."). StrictMode
   // is a development aid with no effect on the production build, so it is turned

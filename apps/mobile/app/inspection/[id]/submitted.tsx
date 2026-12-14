@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { onSyncChange } from '@/features/inspection/syncEngine';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -11,7 +14,18 @@ export default function SubmittedScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { clear } = useInspection();
-  const isSynced = synced === '1';
+  const [isSynced, setSynced] = useState(synced === '1');
+  useEffect(() => {
+    if (!id || isSynced) return;
+    let alive = true;
+    const confirm = async () => {
+      const { data } = await supabase.from('inspections').select('submitted_at').eq('id', id).maybeSingle();
+      if (alive && data?.submitted_at) setSynced(true);
+    };
+    const unsubscribe = onSyncChange(() => { void confirm().catch(() => {}); });
+    void confirm().catch(() => {});
+    return () => { alive = false; unsubscribe(); };
+  }, [id, isSynced]);
 
   const goToInspections = () => {
     clear();
@@ -39,12 +53,12 @@ export default function SubmittedScreen() {
           />
         </View>
         <AppText variant="title" center>
-          {isSynced ? 'Inspection submitted' : 'Saved offline'}
+          {isSynced ? 'Inspection submitted' : 'Saved on device'}
         </AppText>
         <AppText variant="body" tone="secondary" center style={styles.text}>
           {isSynced
             ? 'Your inspection is on MineX. Your mine manager can review it in MineX Command.'
-            : 'Your inspection and all its evidence are saved on this device. It will sync to MineX automatically when you have a connection - nothing is lost.'}
+            : 'MineX has not confirmed submission yet. The app will retry when connected. If an upload needs attention, open Sync from Inspections.'}
         </AppText>
         {!isSynced ? <StatusBadge label="QUEUED FOR SYNC" tone="warning" /> : null}
 

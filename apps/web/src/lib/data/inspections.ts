@@ -121,6 +121,7 @@ export interface InspectionObservation {
     assigneeName: string | null;
   } | null;
   evidenceCount: number;
+  photoException?: string | null;
 }
 
 export interface EvidenceItem {
@@ -134,6 +135,8 @@ export interface EvidenceItem {
   capturedAt: string | null;
   coords: { lat: number; lng: number } | null;
   observationId: string | null;
+  accuracyM?: number | null;
+  locationCapturedAt?: string | null;
 }
 
 export interface InspectionDetail {
@@ -173,6 +176,8 @@ function mapEvidence(r: Record<string, unknown>): EvidenceItem {
     isSimulated: Boolean(r.is_simulated),
     caption: (r.caption as string) ?? null,
     capturedAt: (r.captured_at as string) ?? null,
+    accuracyM: (r.location_accuracy_m as number) ?? null,
+    locationCapturedAt: (r.location_captured_at as string) ?? null,
     coords: typeof lat === 'number' && typeof lng === 'number' ? { lat, lng } : null,
     observationId: (r.observation_id as string) ?? null,
   };
@@ -205,7 +210,7 @@ export async function getInspectionDetail(id: string): Promise<InspectionDetail 
     supabase
       .from('observations')
       .select(
-        `id, title, description, category, risk, status, created_at,
+        `id, title, description, category, risk, status, photo_exception, created_at,
          raised_by_profile:profiles!observations_raised_by_fkey(full_name),
          corrective_actions(id, status, priority, assignee:profiles!corrective_actions_assigned_to_fkey(full_name)),
          evidence(count)`,
@@ -218,7 +223,7 @@ export async function getInspectionDetail(id: string): Promise<InspectionDetail 
       .from('evidence')
       .select(
         `id, storage_path, file_name, mime_type, evidence_type, is_simulated, caption,
-         captured_at, gps_latitude, gps_longitude, observation_id`,
+         captured_at, gps_latitude, gps_longitude, location_accuracy_m, location_captured_at, observation_id`,
       )
       .eq('inspection_id', id)
       .order('created_at', { ascending: true }),
@@ -257,6 +262,7 @@ export async function getInspectionDetail(id: string): Promise<InspectionDetail 
           assigneeName: one(ca.assignee)?.full_name || null,
         } : null,
         evidenceCount: embedCount(r.evidence),
+        photoException: (r.photo_exception as string) ?? null,
       };
     },
   );

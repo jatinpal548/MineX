@@ -87,6 +87,16 @@ export interface DashboardData {
   observationStatus: { status: ObservationStatus; count: number }[];
   correctiveActionStatus: { status: CorrectiveActionStatus; count: number }[];
   priorityFindings: PriorityFinding[];
+  recentInspections: {
+    id: string;
+    title: string;
+    risk: RiskLevel | null;
+    mineName: string | null;
+    findings: number;
+    evidence: number;
+    actions: number;
+    hasLocation: boolean;
+  }[];
   activity: ActivityItem[];
   hasAnyData: boolean;
 
@@ -153,7 +163,10 @@ const startDashboardQueries = cache(async (mineId: string | undefined) => {
     supabase
       .from('inspections')
       .select(
-        `id, title, status, created_at, started_at, submitted_at,
+        `id, title, status, created_at, started_at, submitted_at, overall_risk, gps_latitude, gps_longitude,
+         observations:observations!observations_inspection_id_fkey(count),
+         evidence:evidence!evidence_inspection_id_fkey(count),
+         corrective_actions:corrective_actions!corrective_actions_inspection_id_fkey(count),
          mine:mines!inspections_mine_id_fkey(name),
          inspector:profiles!inspections_inspector_id_fkey(full_name)`,
       )
@@ -180,7 +193,7 @@ const startDashboardQueries = cache(async (mineId: string | undefined) => {
     supabase
       .from('corrective_actions')
       .select(
-        `id, title, status, priority, due_date, created_at, updated_at, assigned_at, observation_id,
+        `id, title, status, priority, due_date, created_at, updated_at, assigned_at, assigned_to, observation_id,
          mine:mines!corrective_actions_mine_id_fkey(name),
          assignee:profiles!corrective_actions_assigned_to_fkey(full_name)`,
       )
@@ -610,6 +623,16 @@ const loadDashboardData = cache(async (mineId: string | undefined): Promise<Dash
     observationStatus,
     correctiveActionStatus,
     priorityFindings,
+    recentInspections: inspections.filter((r) => r.submitted_at && r.status !== 'cancelled').slice(0, 6).map((r) => ({
+      id: r.id as string,
+      title: r.title as string,
+      risk: (r.overall_risk as RiskLevel | null) ?? null,
+      mineName: rel(r.mine as { name: string } | { name: string }[] | null)?.name ?? null,
+      findings: rel(r.observations as { count: number }[] | null)?.count ?? 0,
+      evidence: rel(r.evidence as { count: number }[] | null)?.count ?? 0,
+      actions: rel(r.corrective_actions as { count: number }[] | null)?.count ?? 0,
+      hasLocation: typeof r.gps_latitude === 'number' && typeof r.gps_longitude === 'number',
+    })),
     activity: activityTop,
     hasAnyData,
     aiInsights,

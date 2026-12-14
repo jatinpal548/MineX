@@ -1,15 +1,4 @@
-/**
- * Audio transcription contract. SERVER-SIDE ONLY (reads secret env).
- *
- * A concrete provider is chosen at runtime from `TRANSCRIBE_PROVIDER`. Phase 0
- * ships only `none` — it returns `{ available: false }` so the app can show
- * "Transcription unavailable" and NEVER fabricates a transcript.
- *
- * To add a real provider later:
- *   TRANSCRIBE_PROVIDER=whisper   TRANSCRIBE_API_KEY=...
- * and add a `case 'whisper':` below returning a class that POSTs the audio.
- * The rest of the codebase does not change.
- */
+/** Server-only providers for recorded speech transcription. */
 
 export interface TranscriptionInput {
   /** Signed URL or bytes of the recorded audio (m4a). */
@@ -44,13 +33,46 @@ class NoTranscriptionProvider implements TranscriptionProvider {
   }
 }
 
+class OpenAiTranscriptionProvider implements TranscriptionProvider {
+  readonly name = 'openai';
+  private readonly maxBytes = 3_500_000;
+
+  async transcribeAudio(input: TranscriptionInput): Promise<TranscriptionResult> {
+    const unavailable = { available: false, simulated: false, provider: this.name };
+    const apiKey = process.env.TRANSCRIBE_API_KEY || process.env.OPENAI_API_KEY;
+    if (!apiKey) return unavailable;
+    let bytes = input.bytes;
+    if (!bytes && input.audioUrl) {
+      const source = await fetch(input.audioUrl, { signal: AbortSignal.timeout(10_000) });
+      if (!source.ok || Number(source.headers.get('content-length')) > this.maxBytes) return unavailable;
+      bytes = new Uint8Array(await source.arrayBuffer());
+    }
+    if (!bytes?.byteLength || bytes.byteLength > this.maxBytes) return unavailable;
+    const form = new FormData();
+    form.set('file', new Blob([Uint8Array.from(bytes)], { type: 'audio/mp4' }), 'recording.m4a');
+    form.set('model', process.env.TRANSCRIBE_MODEL || 'gpt-transcribe');
+    form.set('prompt', 'Indian coal mine field report. Transcribe spoken Hindi and English, including mixed Hindi-English. Preserve the original language and technical terms such as conveyor, methane, interlock, highwall, roof bolt, sparking and haulage.');
+    if (input.languageHint === 'hi' || input.languageHint === 'en') form.set('language', input.languageHint);
+    const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + apiKey }, body: form,
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) return unavailable;
+    const result = await response.json() as { text?: unknown };
+    const text = typeof result.text === 'string' ? result.text.trim() : '';
+    return text ? { ...unavailable, available: true, text } : unavailable;
+  }
+}
+
 let singleton: TranscriptionProvider | null = null;
 
 export function getTranscriptionProvider(): TranscriptionProvider {
   if (singleton) return singleton;
   const provider = (process.env.TRANSCRIBE_PROVIDER ?? 'none').toLowerCase();
   switch (provider) {
-    // case 'whisper': singleton = new WhisperProvider(); return singleton;
+    case 'openai':
+      singleton = new OpenAiTranscriptionProvider();
+      return singleton;
     case 'none':
     default:
       singleton = new NoTranscriptionProvider();

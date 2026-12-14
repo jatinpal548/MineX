@@ -17,7 +17,28 @@ export interface TranscribeResult {
   provider: string;
 }
 
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = 45_000;
+
+export async function transcribeRecording(uri: string): Promise<string | null> {
+  if (!isWebApiConfigured) return null;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return null;
+    const form = new FormData();
+    form.append('audio', { uri, type: 'audio/mp4', name: 'dictation.m4a' } as unknown as Blob);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const response = await fetch(env.webApiUrl + '/api/ai/transcribe', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token }, body: form,
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!response.ok) return null;
+    const result: TranscribeResult = await response.json();
+    return result.available && !result.simulated ? result.text?.trim() || null : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function transcribeVoiceNote(
   evidenceId: string,

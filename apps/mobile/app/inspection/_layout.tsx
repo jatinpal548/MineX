@@ -1,4 +1,5 @@
-import { Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
+import { useFieldUser } from '@/hooks/useFieldUser';
 import { theme } from '@/lib/theme';
 import { InspectionProvider } from '@/features/inspection/InspectionContext';
 
@@ -7,6 +8,9 @@ import { InspectionProvider } from '@/features/inspection/InspectionContext';
  * observation and review screens share the active draft.
  */
 export default function InspectionLayout() {
+  const { role, loading } = useFieldUser();
+  if (loading) return null;
+  if (role !== 'FIELD_INSPECTOR') return <Redirect href="/home" />;
   return (
     <InspectionProvider>
       <Stack

@@ -2,43 +2,38 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
-  Activity,
-  CalendarClock,
-  ClipboardCheck,
-  Gauge,
-  Map as MapIcon,
-  ShieldAlert,
-  ShieldCheck,
-  Siren,
-  Wind,
-  Wrench,
+  Activity, CalendarClock, ChevronRight, Circle, CircleCheck, ClipboardCheck, Diamond,
+  Gauge, Map as MapIcon, ShieldAlert, Triangle, Wind, Wrench,
 } from 'lucide-react';
 import { getCommandContext } from '@/lib/data/context';
 import { getVerifiedUser } from '@/lib/auth';
 import { getDashboardData, getDashboardOverview } from '@/lib/data/dashboard';
-import { PageHeader } from '@/components/ui/page-header';
-import { KpiCard } from '@/components/ui/kpi-card';
+import { RISK_META } from '@/lib/status';
+import type { CorrectiveActionStatus, RiskLevel } from '@coalguard/types';
 import { Panel } from '@/components/ui/panel';
 import { ParamSelect } from '@/components/ui/param-select';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
-// Recharts is code-split out of the initial route bundle — see lazy-charts.tsx.
 import {
-  CorrectiveActionStatusChart,
-  InspectionTrendChart,
-  ObservationStatusChart,
-  RiskDistributionChart,
+  CorrectiveActionStatusChart, InspectionTrendChart, ObservationStatusChart, RiskDistributionChart,
 } from '@/components/charts/lazy-charts';
-import { PriorityFindings } from '@/components/command/priority-findings';
 import { ActivityTimeline } from '@/components/command/activity-timeline';
 import { AiRiskInsights } from '@/components/command/ai-risk-insights';
 import { AiRiskIntelligence } from '@/components/command/ai-risk-intelligence';
 import { MineRiskMap } from '@/components/command/mine-risk-map';
+import { MineTwin } from '@/components/three/mine-twin';
 
 export const metadata: Metadata = { title: 'Command Center' };
 export const dynamic = 'force-dynamic';
 
 type Can = (p: string) => boolean;
+
+const RISK_MARK = {
+  critical: { icon: Diamond, color: 'text-critical-600', badge: 'bg-critical-bg text-critical-700' },
+  high: { icon: Triangle, color: 'text-high-risk-600', badge: 'bg-high-risk-bg text-high-risk-700' },
+  medium: { icon: Circle, color: 'text-warning-600', badge: 'bg-warning-bg text-warning-700' },
+  low: { icon: Circle, color: 'text-safe-600', badge: 'bg-safe-bg text-safe-700' },
+};
 
 export default async function DashboardPage({
   searchParams,
@@ -46,180 +41,186 @@ export default async function DashboardPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const mineParam = typeof sp.mine === 'string' ? sp.mine : undefined;
-  if (!mineParam) {
-    // Prime the request-local reads while the shell resolves profile and mine scope.
+  const requestedMine = typeof sp.mine === 'string' ? sp.mine : undefined;
+  if (!requestedMine) {
     void getVerifiedUser().then((user) => user && getDashboardData()).catch(() => {
       // The rendered dashboard awaits the same memoized result via its boundary.
     });
   }
   const context = await getCommandContext();
-  if (!context) return null; // layout already redirects
-  // gate in-page links the same way the sidebar is gated (RLS is still the
-  // real boundary; this just avoids offering a module the role can't use).
-  const perms = new Set(context.user.permissions as string[]);
-  const can: Can = (p) => perms.has(p);
-
-  const activeMine =
-    mineParam && context.mines.some((m) => m.id === mineParam) ? mineParam : undefined;
+  if (!context) return null;
+  const perms = new Set<string>(context.user.permissions);
+  const can: Can = (permission) => perms.has(permission);
+  const activeMine = context.mines.find((mine) => mine.id === requestedMine);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        kicker="Command Center"
-        title="Governance & compliance overview"
-        description={
-          activeMine
-            ? context.mines.find((m) => m.id === activeMine)?.name ?? context.scopeLabel
-            : context.scopeLabel
-        }
-        actions={
-          context.mines.length > 1 ? (
-            <ParamSelect
-              paramKey="mine"
-              allLabel={context.canSeeAllMines ? 'All mines' : 'All mines in scope'}
-              options={context.mines.map((m) => ({ value: m.id, label: `${m.name} (${m.code})` }))}
-            />
-          ) : null
-        }
-      />
-
-      {/* Above-the-fold: KPIs + escalation stream first, in their own boundary. */}
-      <Suspense fallback={<KpiSkeleton />}>
-        <KpiSection mineId={activeMine} can={can} />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-sans text-[clamp(2.1rem,3.3vw,3rem)] font-extrabold leading-tight tracking-[-0.045em]">Mine overview</h1>
+        {context.mines.length > 1 ? (
+          <ParamSelect paramKey="mine" allLabel={context.canSeeAllMines ? 'All mines' : 'All mines in scope'}
+            options={context.mines.map((mine) => ({ value: mine.id, label: mine.name }))} />
+        ) : null}
+      </div>
+      <Suspense fallback={<Skeleton className="h-24 w-full rounded-lg" />}>
+        <OverviewMetrics mineId={activeMine?.id} />
       </Suspense>
-
-      {/* Everything below streams in a second boundary so it never blocks the
-          KPI paint or first interaction. */}
-      <Suspense fallback={<SecondarySkeleton />}>
-        <SecondarySections mineId={activeMine} can={can} />
+      <Suspense fallback={<Skeleton className="h-[410px] w-full rounded-lg" />}>
+        <OperationsOverview mineId={activeMine?.id} can={can} />
       </Suspense>
     </div>
   );
 }
 
-/* ------------------------------- KPI section ------------------------------ */
-
-async function KpiSection({ mineId, can }: { mineId?: string; can: Can }) {
-  const { kpis, escalation: esc, envBreaches } = await getDashboardOverview(mineId);
-
-  const escChips: { label: string; value: number; tone: string }[] = [
-    { label: 'Critical', value: esc.critical, tone: 'text-critical-600' },
-    { label: 'Overdue', value: esc.overdue, tone: 'text-critical-600' },
-    { label: 'Due Soon', value: esc.dueSoon, tone: 'text-warning-600' },
-    { label: 'Awaiting Verification', value: esc.awaitingVerification, tone: 'text-info-600' },
+async function OverviewMetrics({ mineId }: { mineId?: string }) {
+  const { kpis, escalation, cas } = await getDashboardOverview(mineId);
+  const metrics = [
+    { label: 'Open findings', value: kpis.openObservations, icon: ClipboardCheck, color: 'text-[#0e4f2f]' },
+    { label: 'Critical risks', value: escalation.critical, icon: ShieldAlert, color: 'text-critical-600' },
+    { label: 'Actions due', value: escalation.overdue + escalation.dueSoon, icon: CalendarClock, color: 'text-high-risk-600' },
+    { label: 'Verified closures', value: cas.filter((action) => action.status === 'verified' || action.status === 'closed').length, icon: CircleCheck, color: 'text-[#0e4f2f]' },
   ];
-  const complianceRate =
-    kpis.compliance.total > 0
-      ? Math.round((kpis.compliance.compliant / kpis.compliance.total) * 100)
-      : 0;
+  return (
+    <dl className="cg-card grid grid-cols-2 gap-y-3 py-3 sm:grid-cols-4">
+      {metrics.map(({ label, value, icon: Icon, color }, index) => (
+        <div key={label} className={`flex items-center gap-3 px-3 sm:gap-4 sm:px-5 ${index % 2 ? 'border-l' : index === 2 ? 'sm:border-l' : ''}`}>
+          <Icon aria-hidden className={`h-7 w-7 shrink-0 sm:h-9 sm:w-9 ${color}`} strokeWidth={1.8} />
+          <div>
+            <dt title={label === 'Actions due' ? 'Overdue or due within seven days' : undefined} className="text-sm font-semibold leading-tight">{label}</dt>
+            <dd className={`mt-0.5 text-4xl font-bold leading-none tabular-nums ${color}`}>{value}</dd>
+          </div>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
+async function OperationsOverview({ mineId, can }: { mineId?: string; can: Can }) {
+  const [data, { cas }] = await Promise.all([getDashboardData({ mineId }), getDashboardOverview(mineId)]);
+  const { riskMap } = data;
+  const mineQuery = mineId ? `?mine=${encodeURIComponent(mineId)}` : '';
+  const lanes: { title: string; matches: (action: Record<string, unknown>) => boolean; shade: string }[] = [
+    { title: 'Unassigned', matches: (action) => action.status === 'open' && !action.assigned_to, shade: 'bg-surface-muted' },
+    { title: 'In progress', matches: (action) => (['assigned', 'in_progress', 'overdue', 'rejected'] as CorrectiveActionStatus[]).includes(action.status as CorrectiveActionStatus), shade: 'bg-[#dce8d3]' },
+    { title: 'Ready to verify', matches: (action) => action.status === 'submitted', shade: 'bg-[#d1e3c7]' },
+  ];
   return (
     <>
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard
-          label="Compliance Rate"
-          value={kpis.compliance.total === 0 ? '—' : `${complianceRate}%`}
-          icon={ShieldCheck}
-          tone={complianceRate >= 80 ? 'safe' : complianceRate >= 50 ? 'warning' : 'critical'}
-          hint={`${kpis.compliance.compliant}/${kpis.compliance.total} requirements`}
-        />
-        <KpiCard
-          label="Open Critical Risks"
-          value={esc.critical}
-          icon={ShieldAlert}
-          tone={esc.critical > 0 ? 'critical' : 'safe'}
-          hint="Unresolved critical observations"
-        />
-        <KpiCard
-          label="Overdue Corrective Actions"
-          value={esc.overdue}
-          icon={Wrench}
-          tone={esc.overdue > 0 ? 'critical' : 'safe'}
-          hint={`${kpis.pendingCorrectiveActions} pending in total`}
-        />
-        <KpiCard
-          label="Inspections"
-          value={kpis.totalInspections}
-          icon={ClipboardCheck}
-          hint="All time, in scope"
-        />
-        <KpiCard
-          label="Environmental Breaches"
-          value={envBreaches}
-          icon={Wind}
-          tone={envBreaches > 0 ? 'critical' : 'safe'}
-          hint="Readings above threshold"
-        />
-      </section>
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <section aria-label="Mine risk map" className="relative isolate min-w-0 overflow-hidden rounded-lg bg-[#0d3424]">
+          {riskMap.center ? (
+            <MineRiskMap key={mineId ?? 'all'} center={riskMap.center} points={riskMap.points} height={410} survey />
+          ) : (
+            <div className="grid min-h-[280px] place-items-center px-6 text-center text-sm text-white">No mapped mine or geo-tagged findings for this scope.</div>
+          )}
+          <div className="pointer-events-none absolute right-3 top-3 z-[500] rounded-md border border-white/40 bg-[#0a3023]/95 p-3 text-xs text-[#f8f5ec]">
+            <h2 className="mb-2 font-semibold">Risk legend</h2>
+            <ul className="space-y-1.5">
+              {(Object.keys(RISK_MARK) as RiskLevel[]).map((risk) => {
+                const Icon = RISK_MARK[risk].icon;
+                const color = { critical: '#ef7968', high: '#ffb447', medium: '#e6cd76', low: '#a3d68f' }[risk];
+                return <li key={risk} className="flex items-center gap-2"><Icon className="h-3.5 w-3.5" fill={color} color={color} />{RISK_META[risk].label} risk</li>;
+              })}
+            </ul>
+          </div>
+          {can('observation:read') ? <Link href={`/risk-map${mineQuery}`} className="absolute bottom-7 left-3 z-[500] rounded border border-white/40 bg-[#0a3023] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#175737]">View full map <span aria-hidden>→</span></Link> : null}
+        </section>
 
-      <section className="cg-card flex flex-wrap items-center gap-x-8 gap-y-3 p-4">
-        <span className="inline-flex items-center gap-2 text-sm font-semibold text-primary">
-          <Siren className="h-4 w-4 text-critical-600" strokeWidth={2} />
-          Escalation
-        </span>
-        {escChips.map((c) => (
-          <span key={c.label} className="flex items-baseline gap-2">
-            <span
-              className={`text-2xl font-semibold tabular-nums ${c.value > 0 ? c.tone : 'text-secondary'}`}
-            >
-              {c.value}
-            </span>
-            <span className="text-xs text-secondary">{c.label}</span>
-          </span>
-        ))}
-        <Link
-          href={can('corrective_action:read') ? '/corrective-actions' : '/observations'}
-          className="ml-auto text-xs text-accent-600 hover:underline"
-        >
-          {can('corrective_action:read') ? 'Manage corrective actions' : 'View observations'}
-        </Link>
-      </section>
+        <section className="cg-card flex min-w-0 flex-col gap-2.5 p-3">
+          <h2 className="font-sans text-2xl font-extrabold tracking-tight">Priority findings</h2>
+          {data.priorityFindings.length ? data.priorityFindings.slice(0, 3).map((finding) => {
+            const mark = RISK_MARK[finding.risk];
+            const Icon = mark.icon;
+            const details = [finding.category, finding.mineName].filter(Boolean).join(' · ');
+            const content = <>
+              <div className="shrink-0 border-r border-border pr-3"><Icon aria-hidden className={`h-6 w-6 ${mark.color}`} strokeWidth={2} /></div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold leading-snug">{finding.title}</p>
+                {details ? <p className="mt-1 truncate text-xs text-secondary">{details}</p> : null}
+              </div>
+              <span className={`rounded-md px-2 py-1 text-xs font-semibold ${mark.badge}`}>{RISK_META[finding.risk].label}</span>
+            </>;
+            const rowClass = 'flex min-h-24 items-center gap-2 rounded-md border border-border p-3';
+            return can('observation:read') ? (
+              <Link key={finding.id} href={`/observations/${finding.id}`} className={`${rowClass} hover:bg-surface-muted`}>
+                {content}<ChevronRight aria-hidden className="h-4 w-4 shrink-0" />
+              </Link>
+            ) : <div key={finding.id} className={rowClass}>{content}</div>;
+          }) : <EmptyState icon={MapIcon} title="No priority findings" compact />}
+        </section>
+      </div>
+
+      {can('corrective_action:read') ? (
+        <section aria-labelledby="corrective-action-heading" className="cg-card space-y-3 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="corrective-action-heading" className="font-sans text-2xl font-extrabold tracking-tight">Corrective actions</h2>
+            <Link href={`/corrective-actions${mineQuery}`} className="text-sm font-semibold text-accent-600 hover:underline">Manage actions <span aria-hidden>→</span></Link>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {lanes.map(({ title, matches, shade }) => {
+              const actions = cas.filter(matches);
+              return (
+                <div key={title} className="min-w-0 overflow-hidden rounded-lg border border-border">
+                  <h3 className={`px-3 py-2 font-sans text-sm font-bold ${shade}`}>{title} ({actions.length})</h3>
+                  <div className="space-y-2 p-2">
+                    {actions.length ? actions.slice(0, 2).map((action) => {
+                      const risk = (action.priority ?? 'low') as RiskLevel;
+                      const mark = RISK_MARK[risk];
+                      return (
+                        <Link key={action.id as string} href={`/corrective-actions/${action.id}`} className="flex min-h-14 items-center gap-2 rounded-md border border-border px-2.5 py-2 hover:bg-surface-muted">
+                          <ClipboardCheck aria-hidden className="h-4 w-4 shrink-0 text-secondary" />
+                          <span className="min-w-0 flex-1 text-sm font-semibold">{action.title as string}</span>
+                          <span className={`shrink-0 rounded-md px-2 py-1 text-xs font-semibold ${mark.badge}`}>{RISK_META[risk].label}</span>
+                        </Link>
+                      );
+                    }) : <p className="px-2 py-3 text-xs text-secondary">No actions</p>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {can('inspection:read') && data.recentInspections.length ? (
+        <section className="cg-card space-y-3 p-4" aria-label="Recent inspections">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold">Recent inspections</h2>
+            <Link href={`/inspections${mineQuery}`} className="text-sm font-semibold text-accent-600 hover:underline">All inspections</Link>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {data.recentInspections.map((inspection) => (
+              <Link key={inspection.id} href={`/inspections/${inspection.id}`} className="rounded-md border border-border px-3 py-2 hover:bg-surface-muted">
+                <div className="flex flex-wrap justify-between gap-1.5">
+                  <p className="text-sm font-semibold">{inspection.title}</p>
+                  {inspection.risk ? <span className={`rounded px-2 py-0.5 text-xs ${RISK_MARK[inspection.risk].badge}`}>{RISK_META[inspection.risk].label}</span> : null}
+                </div>
+                <p className="text-xs text-secondary">
+                  {[inspection.mineName, `${inspection.findings} findings`, `${inspection.evidence} evidence`,
+                    `${inspection.actions} actions`, inspection.hasLocation ? 'Mapped' : null].filter(Boolean).join(' · ')}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <Details data={data} can={can} />
     </>
   );
 }
 
-/* --------------------------- Secondary sections -------------------------- */
-
-async function SecondarySections({ mineId, can }: { mineId?: string; can: Can }) {
-  const data = await getDashboardData({ mineId });
+function Details({ data, can }: { data: Awaited<ReturnType<typeof getDashboardData>>; can: Can }) {
   const { aiInsights, intel, compliance, ops, riskMap } = data;
   const complianceOpen = compliance.atRisk + compliance.nonCompliant + compliance.overdue;
   const operational = ops.operational;
-
   return (
-    <>
-      {/* AI intelligence + map */}
-      <section className="grid gap-4 lg:grid-cols-5">
-        <Panel
-          title="AI Risk Intelligence"
-          description="Calculated from live observations, compliance and operations data"
-          className="lg:col-span-3"
-        >
-          <AiRiskIntelligence signals={intel.signals} recurring={intel.recurringCategories} />
-        </Panel>
-        <Panel
-          title="Mine Risk Map"
-          description="Geo-tagged observations by severity"
-          className="lg:col-span-2"
-          actions={
-            <Link
-              href="/risk-map"
-              className="inline-flex items-center gap-1 text-xs text-accent-600 hover:underline"
-            >
-              <MapIcon className="h-3.5 w-3.5" strokeWidth={2} />
-              Full map
-            </Link>
-          }
-        >
-          {riskMap.center && riskMap.points.length > 0 ? (
-            <MineRiskMap center={riskMap.center} points={riskMap.points} height={240} compact lazy />
-          ) : (
-            <EmptyState icon={MapIcon} title="No geo-tagged findings" compact />
-          )}
-        </Panel>
-      </section>
-
+    <details className="cg-card">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Analytics and field activity</summary>
+      <div className="space-y-4 px-4 pb-4">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Panel title="AI Risk Intelligence"><AiRiskIntelligence signals={intel.signals} recurring={intel.recurringCategories} /></Panel>
+          <Panel title="AI Risk Insights"><AiRiskInsights insights={aiInsights} /></Panel>
+        </div>
       {/* compliance snapshot + operational health */}
       <section className="grid gap-4 lg:grid-cols-5">
         <Panel
@@ -302,99 +303,18 @@ async function SecondarySections({ mineId, can }: { mineId?: string; can: Can })
         </Panel>
       </section>
 
-      {/* AI insight cards */}
-      <Panel title="AI Risk Insights" description="Per-finding consequence and recommended action">
-        <AiRiskInsights insights={aiInsights} />
-      </Panel>
 
-      {/* charts */}
-      <section className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Inspection Trend" description="Inspections created over time">
-          <InspectionTrendChart data={data.inspectionTrend} />
-        </Panel>
-        <Panel title="Risk Distribution" description="Observations by risk band">
-          <RiskDistributionChart data={data.riskDistribution} />
-        </Panel>
-        <Panel title="Observation Status" description="Where observations sit in their lifecycle">
-          <ObservationStatusChart data={data.observationStatus} />
-        </Panel>
-        <Panel title="Corrective Action Status" description="Progress of corrective actions">
-          <CorrectiveActionStatusChart data={data.correctiveActionStatus} />
-        </Panel>
-      </section>
-
-      {/* findings + activity */}
-      <section className="grid gap-4 lg:grid-cols-5">
-        <Panel
-          title="Priority Findings"
-          description="Unresolved high-risk observations, most urgent first"
-          className="lg:col-span-3"
-        >
-          <PriorityFindings findings={data.priorityFindings} />
-        </Panel>
-        <Panel
-          title="Recent Field Activity"
-          description="Latest events from the field app"
-          className="lg:col-span-2"
-        >
-          <ActivityTimeline items={data.activity} />
-        </Panel>
-      </section>
-
-      {!data.hasAnyData ? (
-        <EmptyState
-          title="No field data yet"
-          message="Once inspectors submit inspections from MineX Field, the numbers and charts above populate automatically. Use Refresh after a sync."
-        />
-      ) : null}
-    </>
-  );
-}
-
-/* -------------------------------- skeletons ----------------------------- */
-
-function KpiSkeleton() {
-  return (
-    <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="cg-card p-5">
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="mt-4 h-8 w-1/3" />
-            <Skeleton className="mt-4 h-3 w-2/3" />
-          </div>
-        ))}
+        <section className="grid gap-4 lg:grid-cols-2">
+          <Panel title="Inspection Trend"><InspectionTrendChart data={data.inspectionTrend} /></Panel>
+          <Panel title="Risk Distribution"><RiskDistributionChart data={data.riskDistribution} /></Panel>
+          <Panel title="Observation Status"><ObservationStatusChart data={data.observationStatus} /></Panel>
+          <Panel title="Corrective Action Status"><CorrectiveActionStatusChart data={data.correctiveActionStatus} /></Panel>
+          <Panel title="Recent Field Activity"><ActivityTimeline items={data.activity} /></Panel>
+          <Panel title="Operational Digital Twin" description="Illustrative 3D pit with geo-tagged observations">
+            <MineTwin height={290} pins={riskMap.points.map(({ id, risk, lat, lng }) => ({ id, risk, lat, lng }))} />
+          </Panel>
+        </section>
       </div>
-      <div className="cg-card mt-6 flex flex-wrap items-center gap-8 p-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-8 w-24" />
-        ))}
-      </div>
-    </>
-  );
-}
-
-function SecondarySkeleton() {
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-4 lg:grid-cols-5">
-        <div className="cg-card p-5 lg:col-span-3">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="mt-4 h-48 w-full" />
-        </div>
-        <div className="cg-card p-5 lg:col-span-2">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="mt-4 h-48 w-full" />
-        </div>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="cg-card p-5">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="mt-4 h-[220px] w-full" />
-          </div>
-        ))}
-      </div>
-    </div>
+    </details>
   );
 }

@@ -1,3 +1,4 @@
+import { DictationButton } from '@/components/inspection/DictationButton';
 import { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,8 +26,6 @@ import {
 import { isHighOrCritical, type DraftObservation } from '@/features/inspection/types';
 import { EvidenceCapture } from '@/components/inspection/EvidenceCapture';
 import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
-import { LocationCard } from '@/components/inspection/LocationCard';
-import { captureLocation } from '@/lib/location/capture';
 import type { LocationResult } from '@/lib/media/types';
 import { useI18n } from '@/lib/i18n';
 import { classifyRisk, type RiskAnalysis } from '@/lib/ai/classifyRisk';
@@ -45,7 +44,7 @@ export default function ObservationScreen() {
   const insets = useSafeAreaInsets();
   const user = useFieldUser();
   const { t } = useI18n();
-  const { draft, mergeObservation } = useInspection();
+  const { draft, mergeObservation, setNotes } = useInspection();
 
   const item = useMemo(() => draft?.items.find((i) => i.id === itemId), [draft, itemId]);
   const existing = useMemo(
@@ -54,11 +53,12 @@ export default function ObservationScreen() {
   );
 
   const [obsId, setObsId] = useState<string | null>(existing?.id ?? null);
-  const [evidenceCount, setEvidenceCount] = useState(0);
-  const [title, setTitle] = useState(existing?.title ?? '');
+  const [evidenceCount, setEvidenceCount] = useState(existing?.evidenceCount ?? 0);
+  const [title, setTitle] = useState(existing?.title ?? item?.prompt ?? '');
   const [description, setDescription] = useState(existing?.description ?? '');
   const [category, setCategory] = useState(existing?.category ?? item?.section ?? '');
-  const [risk, setRisk] = useState<RiskLevel | null>(existing?.risk ?? null);
+  const [risk, setRisk] = useState<RiskLevel | null>(existing?.risk ?? 'medium');
+  const [photoException, setPhotoException] = useState(existing?.photoException ?? '');
 
   const [ai, setAi] = useState<RiskAnalysis | null>(
     existing?.aiRationale
@@ -78,18 +78,6 @@ export default function ObservationScreen() {
   const [busy, setBusy] = useState<null | 'ai' | 'ca' | 'save'>(null);
   const [error, setError] = useState<string | null>(null);
   const [location, setLocation] = useState<LocationResult | null>(null);
-  const [gpsBusy, setGpsBusy] = useState(false);
-
-  const onCaptureGps = useCallback(async () => {
-    setGpsBusy(true);
-    setError(null);
-    try {
-      const result = await captureLocation();
-      setLocation(result);
-    } finally {
-      setGpsBusy(false);
-    }
-  }, []);
 
   // Prefer the mine id already on the loaded inspection draft (survives an
   // offline cold start via the local snapshot); fall back to the user's
@@ -114,7 +102,8 @@ export default function ObservationScreen() {
       correctiveActionId: caId,
       correctiveActionPriority: caId && risk && isHighOrCritical(risk) ? risk : null,
       evidenceCount,
-      hasLocation: false,
+      photoException: photoException.trim() || null,
+      hasLocation: existing?.hasLocation ?? false,
       ...overrides,
     }),
     [
@@ -129,6 +118,8 @@ export default function ObservationScreen() {
       ai,
       caId,
       evidenceCount,
+      photoException,
+      existing?.hasLocation,
     ],
   );
 
@@ -259,6 +250,10 @@ export default function ObservationScreen() {
       setError('A title of at least 3 characters is required.');
       return;
     }
+    if (evidenceCount === 0 && photoException.trim().length < 10) {
+      setError('Attach a photo or explain why photography was unsafe or prohibited.');
+      return;
+    }
     setBusy('save');
     setError(null);
     try {
@@ -279,10 +274,11 @@ export default function ObservationScreen() {
         description: description.trim(),
         category: category.trim() || null,
         risk,
+        photoException: photoException.trim() || null,
         ...gps,
       });
       mergeObservation(
-        buildDraftObservation({ id: oId, hasLocation: 'gpsLatitude' in gps }),
+        buildDraftObservation({ id: oId, hasLocation: 'gpsLatitude' in gps || !!existing?.hasLocation }),
       );
       router.back();
     } catch (e) {
@@ -301,6 +297,9 @@ export default function ObservationScreen() {
     category,
     risk,
     location,
+    photoException,
+    evidenceCount,
+    existing?.hasLocation,
     mergeObservation,
     buildDraftObservation,
     router,
@@ -363,6 +362,7 @@ export default function ObservationScreen() {
             style={[styles.input, styles.multiline]}
             accessibilityLabel="Observation description"
           />
+          <DictationButton onText={(text) => setDescription((current) => [current.trim(), text].filter(Boolean).join('\n').slice(0, 4000))} />
         </View>
 
         <View style={styles.field}>
@@ -377,12 +377,6 @@ export default function ObservationScreen() {
             style={styles.input}
             accessibilityLabel="Observation category"
           />
-        </View>
-
-        {/* -------- location -------- */}
-        <View style={styles.section}>
-          <SectionHeader title={t('obs.location')} />
-          <LocationCard location={location} capturing={gpsBusy} onCapture={onCaptureGps} />
         </View>
 
         {/* -------- evidence -------- */}
@@ -405,12 +399,29 @@ export default function ObservationScreen() {
               observationId={obsId}
               ensureObservation={ensureObservation}
               onCountChange={setEvidenceCount}
+              onLocation={setLocation}
             />
           ) : (
             <AppText variant="caption" tone="secondary">
               Evidence capture needs a mine assignment.
             </AppText>
           )}
+        </View>
+
+        <View style={styles.field}>
+          <AppText variant="label" tone="secondary">Photography exception</AppText>
+          <TextInput value={photoException} onChangeText={setPhotoException} maxLength={500} multiline
+            placeholder="Only when taking a photo is unsafe or prohibited: explain why."
+            placeholderTextColor={theme.color.textSecondary} style={[styles.input, styles.multiline]}
+            accessibilityLabel="Photography exception" />
+        </View>
+
+        <View style={styles.field}>
+          <AppText variant="label" tone="secondary">Additional remarks</AppText>
+          <TextInput value={item.notes} onChangeText={(text) => setNotes(item.id, text)} maxLength={2000} multiline
+            placeholder="Controls applied, people notified, or other details"
+            placeholderTextColor={theme.color.textSecondary} style={[styles.input, styles.multiline]}
+            accessibilityLabel="Additional remarks" />
         </View>
 
         {/* -------- voice note -------- */}
@@ -429,6 +440,16 @@ export default function ObservationScreen() {
             />
           </View>
         ) : null}
+
+        <View style={styles.section}>
+          <SectionHeader title="Severity" />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing[2] }}>
+            {(['low', 'medium', 'high', 'critical'] as const).map((level) => (
+              <AppButton key={level} label={level.charAt(0).toUpperCase() + level.slice(1)}
+                variant={risk === level ? 'primary' : 'secondary'} onPress={() => setRisk(level)} />
+            ))}
+          </View>
+        </View>
 
         {/* -------- AI risk analysis -------- */}
         <View style={styles.section}>
@@ -472,7 +493,7 @@ export default function ObservationScreen() {
           ) : (
             <AppCard style={styles.aiCard}>
               <AppText variant="caption" tone="secondary">
-                Not analysed yet. The AI assigns the risk level from your title, description and the
+                Not analysed yet. AI can suggest a risk level from your title, description and the
                 failed check.
               </AppText>
               <AppButton

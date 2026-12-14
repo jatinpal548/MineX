@@ -57,6 +57,7 @@ export async function upsertIncident(d: IncidentDraft): Promise<string> {
         title: d.title.trim(),
         description: encodeIncidentDescription(d.type, d.description),
         severity: UI_TO_DB_SEVERITY[d.severity],
+        ...(d.urgent ? { urgent: true } : {}),
         status: 'reported' as IncidentStatus,
         occurred_at: d.occurredAt,
         reported_at: d.createdAt,
@@ -143,6 +144,8 @@ function mapListRow(r: Record<string, unknown>): IncidentListRow {
 }
 
 export interface IncidentDetail extends IncidentListRow {
+  urgent?: boolean;
+  urgentAcknowledgedAt?: string | null;
   description: string;
   reporterName: string | null;
   reportedAt: string;
@@ -154,7 +157,7 @@ export async function fetchIncidentDetail(id: string): Promise<IncidentDetail | 
   const { data, error } = await supabase
     .from('incidents')
     .select(
-      `${LIST_SELECT}, description, reported_at, ai_analysis_id,
+      `${LIST_SELECT}, description, reported_at, ai_analysis_id, urgent, urgent_acknowledged_at,
        reporter:profiles!incidents_reported_by_fkey(full_name)`,
     )
     .eq('id', id)
@@ -188,6 +191,8 @@ export async function fetchIncidentDetail(id: string): Promise<IncidentDetail | 
 
   return {
     ...base,
+    urgent: r.urgent === true,
+    urgentAcknowledgedAt: (r.urgent_acknowledged_at as string | null) ?? null,
     description,
     reporterName: one<{ full_name?: string }>(r.reporter)?.full_name ?? null,
     reportedAt: (r.reported_at as string) ?? base.occurredAt,

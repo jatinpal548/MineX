@@ -9,7 +9,12 @@ import {
   getGovernanceEvents,
 } from '@/lib/data/governance';
 import { getSessionUser } from '@/lib/auth';
+import { hasPermission } from '@coalguard/config';
 import { caCapabilities } from '@/lib/data/ca-permissions';
+import type { DispatchDetail } from '@/lib/data/dispatch';
+import { createClient } from '@/lib/supabase/server';
+import { DispatchActionBoard } from '@/components/command/governance/dispatch-board';
+import { WorkProofPanel, type ProofAttempt, type ProofRequirements } from '@/components/command/governance/work-proof-panel';
 import { Badge } from '@/components/ui/badge';
 import { Panel, DefinitionRow } from '@/components/ui/panel';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -46,11 +51,38 @@ export default async function CorrectiveActionDetailPage({
     { status: ca.status, assignedTo: ca.assignedTo },
   );
 
-  const [evidence, events, assignees] = await Promise.all([
+  const roleNames = user.roles.map((role) => role.role);
+  const canViewDispatch = hasPermission(roleNames, 'corrective_action:assign');
+  const simulatedDemo = ca.id === 'a4000000-0000-4000-8000-000000000017';
+  const client = await createClient();
+  const [evidence, events, assignees, dispatch, proofTask, attemptsResult, proofStarted] = await Promise.all([
     getCorrectiveActionEvidence(ca.id, ca.observation?.id ?? null),
     getGovernanceEvents(ca.id),
     caps.canAssign ? getEligibleAssignees(ca.id) : Promise.resolve([]),
+    canViewDispatch ? client.rpc('get_dispatch_board', { p_action: ca.id }) : null,
+    client.from('corrective_actions').select('proof_prompt, proof_checks').eq('id', ca.id).single(),
+    client.from('work_proof_attempts').select('*')
+      .eq('action_id', ca.id).not('submitted_at', 'is', null).order('issued_at', { ascending: false }),
+    caps.canAssign ? client.from('work_proof_attempts').select('id').eq('action_id', ca.id).limit(1) : null,
   ]);
+
+  const requirements = proofTask.data as ProofRequirements | null;
+  const attempts: ProofAttempt[] = (attemptsResult.data ?? []).map((row) => ({
+    id: row.id, code: row.code, submitted_at: row.submitted_at, reviewed_at: row.reviewed_at,
+    decision: row.decision, results: row.results, code_visible: row.code_visible, reason: row.reason,
+    photo_captured_at: row.photo_captured_at ?? null, gps_latitude: row.gps_latitude ?? null,
+    gps_longitude: row.gps_longitude ?? null, location_accuracy_m: row.location_accuracy_m ?? null,
+    location_captured_at: row.location_captured_at ?? null,
+  }));
+  const { data: signedProofs } = attempts.length
+    ? await client.storage.from('work-proof').createSignedUrls(attempts.map(({ id }) => `${id}.jpg`), 1800)
+    : { data: null };
+  const proofUrls: Record<string, string> = {};
+  for (const entry of signedProofs ?? []) {
+    if (entry.path && entry.signedUrl) proofUrls[entry.path] = entry.signedUrl;
+  }
+  const proofEnabled = Boolean(requirements?.proof_prompt);
+  const canConfigure = caps.canAssign && proofStarted?.data?.length === 0;
 
   return (
     <div className="space-y-6">
@@ -138,22 +170,35 @@ export default async function CorrectiveActionDetailPage({
             )}
           </Panel>
 
-          <Panel title="Closure Evidence">
-            {evidence.closure.length === 0 ? (
-              <EmptyState
-                title="No closure evidence"
-                message="Evidence attached to this corrective action (from the field app or the Command Center) appears here."
-                compact
-              />
-            ) : (
-              <EvidenceGrid items={evidence.closure} />
-            )}
+          <Panel title="Before and after evidence">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <section className="min-w-0 space-y-3 rounded-lg border border-border p-3">
+                <h3 className="text-sm font-semibold">Before · observation</h3>
+                {evidence.observation.length ? <EvidenceGrid items={evidence.observation} comparison />
+                  : <EmptyState title="No observation evidence" compact />}
+              </section>
+              <section className="min-w-0 space-y-3 rounded-lg border border-border p-3">
+                <h3 className="text-sm font-semibold">After · corrective action</h3>
+                {evidence.closure.length ? <EvidenceGrid items={evidence.closure} comparison />
+                  : <EmptyState title="No closure evidence" compact />}
+              </section>
+            </div>
           </Panel>
 
-          {evidence.observation.length > 0 ? (
-            <Panel title="Evidence from the Observation">
-              <EvidenceGrid items={evidence.observation} />
-            </Panel>
+          {requirements && (proofEnabled || canConfigure) ? (
+            <WorkProofPanel actionId={ca.id} requirements={requirements} attempts={attempts}
+              canConfigure={canConfigure} simulatedDemo={simulatedDemo} canReview={caps.canVerify && !caps.isAssignee}
+              canPractice={simulatedDemo && !caps.isAssignee && hasPermission(roleNames, 'corrective_action:verify')} proofUrls={proofUrls}
+              beforeEvidence={evidence.observation.length ? <EvidenceGrid items={evidence.observation} comparison />
+                : <EmptyState title="No observation evidence" compact />} />
+          ) : null}
+          {proofTask.error || attemptsResult.error ? (
+            <p role="alert" className="text-sm text-critical-600">Work proof could not be loaded. Refresh to retry.</p>
+          ) : null}
+
+          {dispatch?.data ? (
+            <DispatchActionBoard key={ca.id} actionId={ca.id} dueDate={ca.dueDate} canEdit={caps.canAssign}
+              initial={dispatch.data as DispatchDetail} />
           ) : null}
         </div>
 
@@ -163,7 +208,11 @@ export default async function CorrectiveActionDetailPage({
             status={ca.status}
             mineId={ca.mineId ?? ''}
             assignedToName={ca.assigneeName}
-            capabilities={caps}
+            capabilities={{
+              ...caps,
+              canSubmit: caps.canSubmit && !proofEnabled && !proofTask.error,
+              canVerify: caps.canVerify && !proofEnabled && !proofTask.error,
+            }}
             assignees={assignees}
           />
 

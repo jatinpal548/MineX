@@ -10,7 +10,7 @@ import {
   MessageSquareWarning,
   Mountain,
   ScanText,
-  Settings,
+  Send,
   ShieldCheck,
   User,
   UserCheck,
@@ -31,12 +31,14 @@ export const PRIMARY_NAV: NavItem[] = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
   { href: '/inspections', label: 'Inspections', icon: ClipboardCheck, perm: ['inspection:read'] },
   { href: '/observations', label: 'Observations', icon: AlertTriangle, perm: ['observation:read'] },
+  { href: '/urgent-reports', label: 'Urgent reports', icon: AlertTriangle, perm: ['corrective_action:assign'] },
   {
     href: '/corrective-actions',
     label: 'Corrective Actions',
     icon: Wrench,
     perm: ['corrective_action:read'],
   },
+  { href: '/dispatch', label: 'Work Dispatch', icon: Send, perm: ['corrective_action:assign'] },
   { href: '/risk-map', label: 'Risk Map', icon: MapIcon, perm: ['observation:read'] },
   { href: '/compliance', label: 'Compliance', icon: ShieldCheck, perm: ['compliance:read'] },
   { href: '/documents', label: 'Documents', icon: ScanText, perm: ['compliance:read'] },
@@ -50,7 +52,6 @@ export const PRIMARY_NAV: NavItem[] = [
 export const UTILITY_NAV: NavItem[] = [
   { href: '/notifications', label: 'Notifications', icon: Bell },
   { href: '/profile', label: 'Profile', icon: User },
-  { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export const DOCS_ICON = FileText;

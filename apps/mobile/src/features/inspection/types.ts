@@ -21,6 +21,7 @@ export interface TemplateSummary {
   /** derived from applies_to_dept_type */
   category: string;
   itemCount: number;
+  checks: Omit<DraftChecklistItem, 'id' | 'response' | 'notes' | 'observationId'>[];
 }
 
 export interface DraftChecklistItem {
@@ -32,6 +33,7 @@ export interface DraftChecklistItem {
   guidance: string | null;
   isMandatory: boolean;
   sortOrder: number;
+  conditionOnSortOrder?: number | null;
   response: ChecklistResponse | null;
   notes: string;
   /** id of the observation raised for this item, if any */
@@ -55,6 +57,8 @@ export interface DraftObservation {
   correctiveActionPriority: CorrectiveActionPriority | null;
   /** number of evidence photos attached */
   evidenceCount: number;
+  evidenceIds?: string[];
+  photoException?: string | null;
   /** number of voice notes attached (local + synced) */
   voiceCount?: number;
   /** true when GPS coordinates were captured for this observation */
@@ -64,6 +68,7 @@ export interface DraftObservation {
 export interface InspectionDraft {
   id: string;
   title: string;
+  coords?: { latitude: number; longitude: number } | null;
   status: InspectionStatus;
   templateId: string | null;
   templateName: string;
@@ -85,20 +90,32 @@ export interface ChecklistProgress {
   mandatoryRemaining: number;
 }
 
+export function applicableItems(items: DraftChecklistItem[]): DraftChecklistItem[] {
+  const failed = new Set(items.filter((item) => item.response === 'not_ok').map((item) => item.sortOrder));
+  return items.filter((item) => item.conditionOnSortOrder == null || failed.has(item.conditionOnSortOrder));
+}
+
+export function missingFailureEvidence(draft: InspectionDraft): number {
+  return applicableItems(draft.items).filter((item) => item.response === 'not_ok' && !draft.observations.some((finding) =>
+    finding.inspectionItemId === item.id && (finding.evidenceCount > 0 || (finding.photoException?.trim().length ?? 0) >= 10),
+  )).length;
+}
+
 export function computeProgress(items: DraftChecklistItem[]): ChecklistProgress {
   let answered = 0;
   let passed = 0;
   let failed = 0;
   let na = 0;
   let mandatoryRemaining = 0;
-  for (const it of items) {
+  const applicable = applicableItems(items);
+  for (const it of applicable) {
     if (it.response) answered += 1;
     if (it.response === 'ok') passed += 1;
     else if (it.response === 'not_ok') failed += 1;
     else if (it.response === 'na') na += 1;
     if (it.isMandatory && !it.response) mandatoryRemaining += 1;
   }
-  return { total: items.length, answered, passed, failed, na, mandatoryRemaining };
+  return { total: applicable.length, answered, passed, failed, na, mandatoryRemaining };
 }
 
 const RISK_ORDER: RiskLevel[] = ['low', 'medium', 'high', 'critical'];

@@ -109,7 +109,7 @@ export function GrievanceActions({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={3}
-            className="mt-1 w-full rounded-md border border-border bg-surface p-2 text-sm outline-none focus:border-graphite-400"
+            className="mt-1 w-full rounded-md border border-border bg-graphite-950/60 p-2 text-sm text-primary outline-none transition-colors focus:border-accent-500/70 focus:ring-2 focus:ring-accent-500/20"
             placeholder="What was done to resolve the grievance?"
           />
           <div className="mt-2 flex gap-2">
@@ -138,7 +138,7 @@ export function GrievanceActions({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={2}
-            className="mt-1 w-full rounded-md border border-border bg-surface p-2 text-sm outline-none focus:border-graphite-400"
+            className="mt-1 w-full rounded-md border border-border bg-graphite-950/60 p-2 text-sm text-primary outline-none transition-colors focus:border-accent-500/70 focus:ring-2 focus:ring-accent-500/20"
           />
           <div className="mt-2 flex gap-2">
             <Button size="sm" disabled={pending} onClick={() => run(() => closeGrievance(id, note))}>

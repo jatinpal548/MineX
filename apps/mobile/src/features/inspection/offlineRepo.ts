@@ -16,7 +16,9 @@
 import type { CorrectiveActionPriority, RiskLevel } from '@coalguard/types';
 import { newId } from '@/lib/ids';
 import * as repo from './repository';
-import { OfflineError } from './repository';
+import { AuthExpiredError, OfflineError } from './repository';
+import { getOnline } from '@/lib/connectivity';
+import { metaGet, metaSet } from '@/lib/db';
 import { discardPreparedEvidence, prepareEvidence, prepareVoiceNote } from './evidence';
 import type { PendingImage } from '@/lib/media/types';
 import type { PreparedEvidence } from './evidence';
@@ -29,15 +31,32 @@ import {
   getUnsyncedInspectionIds,
   putRecord,
   queueSummary,
+  opsForInspection,
 } from './localStore';
 import { runSync } from './syncEngine';
-import type { DraftChecklistItem, DraftObservation, InspectionDraft } from './types';
+import type { DraftChecklistItem, DraftObservation, InspectionDraft, TemplateSummary } from './types';
 
 const kick = () => {
-  void runSync();
+  void runSync().catch((error) => console.warn('[sync] Could not process the local queue', error));
 };
 
 /* ------------------------------ start ------------------------------ */
+
+export async function loadFieldTemplates(ownerId: string): Promise<TemplateSummary[]> {
+  const key = 'inspection_templates:' + ownerId;
+  if (getOnline()) {
+    try {
+      const templates = await repo.fetchTemplates();
+      await metaSet(key, JSON.stringify(templates));
+      return templates;
+    } catch (error) {
+      if (!(error instanceof OfflineError)) throw error;
+    }
+  }
+  const cached = await metaGet(key);
+  if (!cached) throw new Error('Connect once to download inspection templates for offline use.');
+  return JSON.parse(cached) as TemplateSummary[];
+}
 
 export async function startInspectionOffline(args: {
   clientRef: string;
@@ -47,25 +66,66 @@ export async function startInspectionOffline(args: {
   mineId: string;
   departmentId: string | null;
   inspectorId: string;
+  checks: TemplateSummary['checks'];
 }): Promise<string> {
-  const id = newId();
-  // online-only: needs the template checklist blueprint
-  await repo.startInspection({ id, startedAt: new Date().toISOString(), ...args });
-  const draft = await repo.fetchDraft(id);
-  await putRecord('inspection', id, id, draft, 'synced');
+  const { checks, ...start } = args;
+  const id = args.clientRef;
+  const request = { id, startedAt: new Date().toISOString(), ...start };
+  const draft: InspectionDraft = {
+    id, title: start.templateName, templateId: start.templateId, templateName: start.templateName,
+    status: 'in_progress', mineId: start.mineId, inspectorId: start.inspectorId,
+    startedAt: request.startedAt, submittedAt: null, overallRisk: null, observations: [],
+    items: checks.map((check) => ({ ...check, id: newId(), response: null, notes: '', observationId: null })),
+  };
+  if (getOnline()) {
+    try {
+      await repo.startInspection(request);
+      await putRecord('inspection', id, id, draft, 'synced');
+      return id;
+    } catch (error) {
+      if (!(error instanceof OfflineError)) throw error;
+    }
+  }
+  await putRecord('inspection', id, id, draft, 'queued');
+  await enqueue({ op: 'upsert_inspection', kind: 'inspection', recordId: id, inspectionId: id, args: request });
+  kick();
   return id;
 }
 
 /* ---------------------------- checklist --------------------------- */
 
-export async function saveResponsesOffline(
-  inspectionId: string,
-  items: DraftChecklistItem[],
-): Promise<void> {
+const responseWrites = new Map<string, Promise<void>>();
+
+export function saveResponsesOffline(inspectionId: string, items: DraftChecklistItem[]): Promise<void> {
+  const previous = responseWrites.get(inspectionId) ?? Promise.resolve();
+  const pending = previous.catch(() => {}).then(() => persistResponses(inspectionId, items));
+  responseWrites.set(inspectionId, pending);
+  return pending.finally(() => {
+    if (responseWrites.get(inspectionId) === pending) responseWrites.delete(inspectionId);
+  });
+}
+
+async function persistResponses(inspectionId: string, items: DraftChecklistItem[]): Promise<void> {
+  const cached = await getRecord<InspectionDraft>('inspection', inspectionId);
+  if (cached?.payload.status === 'submitted') return;
   const answered = items.filter((it) => it.response || it.notes.trim());
   if (answered.length === 0) return;
   for (const it of answered) {
     await putRecord('inspection_item', it.id, inspectionId, it, 'queued');
+  }
+  if (getOnline() && (await queueSummary(inspectionId)).total === 0) {
+    try {
+      await repo.saveResponses(inspectionId, answered);
+      if (cached) {
+        const byId = new Map(answered.map((item) => [item.checklistItemId ?? item.id, item]));
+        const next = { ...cached.payload, items: cached.payload.items.map((item) => byId.get(item.checklistItemId ?? item.id) ?? item) };
+        await putRecord('inspection', inspectionId, inspectionId, next, 'synced');
+      }
+      for (const item of answered) await putRecord('inspection_item', item.id, inspectionId, item, 'synced');
+      return;
+    } catch (error) {
+      if (!(error instanceof OfflineError || error instanceof AuthExpiredError)) throw error;
+    }
   }
   await enqueue({
     op: 'upsert_items',
@@ -209,6 +269,7 @@ export async function saveQuickObservationOffline(args: {
       title: args.title,
       description: args.description,
       category: args.category,
+      risk: args.risk,
       occurredAt: new Date().toISOString(),
       ...(hasGps ? { gpsLatitude: args.gpsLatitude, gpsLongitude: args.gpsLongitude } : null),
     },
@@ -257,6 +318,7 @@ export async function updateObservationOffline(args: {
   risk?: RiskLevel | null;
   gpsLatitude?: number | null;
   gpsLongitude?: number | null;
+  photoException?: string | null;
 }): Promise<void> {
   const hasGps =
     typeof args.gpsLatitude === 'number' && typeof args.gpsLongitude === 'number';
@@ -265,6 +327,7 @@ export async function updateObservationOffline(args: {
     description: args.description.trim(),
     category: args.category,
     ...(args.risk ? { risk: args.risk } : null),
+    photoException: args.photoException,
     ...(hasGps ? { hasLocation: true } : null),
   });
   await enqueue({
@@ -284,6 +347,8 @@ export async function updateObservationOffline(args: {
       title: args.title,
       description: args.description,
       category: args.category,
+      risk: args.risk,
+      photoException: args.photoException,
       ...(hasGps
         ? { gpsLatitude: args.gpsLatitude, gpsLongitude: args.gpsLongitude }
         : null),
@@ -377,6 +442,7 @@ export interface LocalEvidence {
   id: string;
   localUri: string;
   isSimulated: boolean;
+  kind?: 'video' | 'photo';
   capturedAt: string;
   observationId: string;
 }
@@ -387,19 +453,20 @@ export async function addEvidenceOffline(args: {
   mineId: string;
   observationId: string;
   uploadedBy: string;
-  location?: { latitude?: number; longitude?: number; accuracy?: number | null } | null;
+  location?: { latitude?: number; longitude?: number; accuracy?: number | null; capturedAt?: string } | null;
 }): Promise<LocalEvidence> {
   const prepared: PreparedEvidence = await prepareEvidence(args.image);
   const rec: LocalEvidence = {
     id: prepared.id,
     localUri: prepared.localUri,
     isSimulated: prepared.isSimulated,
+    kind: args.image.kind,
     capturedAt: prepared.capturedAt,
     observationId: args.observationId,
   };
   await putRecord('evidence', prepared.id, args.inspectionId, rec, 'queued');
   await patchObservationLocal(args.inspectionId, args.observationId, {
-    hasLocation: Boolean(args.location?.latitude),
+    hasLocation: typeof args.location?.latitude === 'number' && typeof args.location?.longitude === 'number',
   });
   await enqueue({
     op: 'upload_evidence',
@@ -411,6 +478,7 @@ export async function addEvidenceOffline(args: {
       id: prepared.id,
       localUri: prepared.localUri,
       fileSize: prepared.fileSize,
+      mimeType: prepared.mimeType,
       isSimulated: prepared.isSimulated,
       capturedAt: prepared.capturedAt,
       mineId: args.mineId,
@@ -439,7 +507,7 @@ export async function addParentEvidenceOffline(args: {
   mineId: string;
   uploadedBy: string;
   parent: EvidenceParent;
-  location?: { latitude?: number; longitude?: number; accuracy?: number | null } | null;
+  location?: { latitude?: number; longitude?: number; accuracy?: number | null; capturedAt?: string } | null;
 }): Promise<LocalEvidence> {
   const prepared: PreparedEvidence = await prepareEvidence(args.image);
   const p = args.parent;
@@ -575,11 +643,26 @@ export async function cancelVoiceNoteOffline(id: string, localUri: string): Prom
 
 export async function submitInspectionOffline(
   draft: InspectionDraft,
-): Promise<{ status: 'submitted'; synced: boolean }> {
+): Promise<{ draft: InspectionDraft; synced: boolean }> {
+  await responseWrites.get(draft.id);
+  if (getOnline()) {
+    await runSync();
+    const queued = await queueSummary(draft.id);
+    if (queued.failed) throw new Error('Resolve the failed uploads in Sync before submitting.');
+    if (queued.total === 0) {
+      try {
+        const confirmed = await repo.submitInspection(draft);
+        await putRecord('inspection', draft.id, draft.id, confirmed, 'synced');
+        return { draft: confirmed, synced: true };
+      } catch (error) {
+        if (!(error instanceof OfflineError || error instanceof AuthExpiredError)) throw error;
+      }
+    }
+  }
   const submitted: InspectionDraft = {
     ...draft,
     status: 'submitted',
-    submittedAt: new Date().toISOString(),
+    submittedAt: null,
   };
   await putRecord('inspection', draft.id, draft.id, submitted, 'queued');
   await enqueue({
@@ -590,11 +673,7 @@ export async function submitInspectionOffline(
     args: { draft: submitted },
   });
   kick();
-  const summary = await queueSummary(draft.id);
-  // give the engine a beat to flush if we're online
-  await new Promise((r) => setTimeout(r, 400));
-  const after = await queueSummary(draft.id);
-  return { status: 'submitted', synced: after.total === 0 && summary.total >= 0 };
+  return { draft: submitted, synced: false };
 }
 
 /* --------------------------- delete draft -------------------- */
@@ -606,6 +685,12 @@ export async function submitInspectionOffline(
  * (the draft always exists server-side once started).
  */
 export async function deleteDraftOffline(inspectionId: string): Promise<void> {
+  await responseWrites.get(inspectionId);
+  const create = (await opsForInspection(inspectionId)).find((op) => op.op === 'upsert_inspection' && op.status === 'pending');
+  if (create && !getOnline()) {
+    await clearInspectionLocal(inspectionId);
+    return;
+  }
   // 1. server: in_progress -> cancelled (throws OfflineError when offline,
   //    or a plain Error if it was already submitted)
   await repo.deleteDraftInspection(inspectionId);
@@ -632,12 +717,13 @@ export async function deleteDraftOffline(inspectionId: string): Promise<void> {
 function overlay(
   base: InspectionDraft,
   records: Awaited<ReturnType<typeof getRecords>>,
+  offline = false,
 ): InspectionDraft {
   const items = base.items.map((it) => ({ ...it }));
   const observations = base.observations.map((o) => ({ ...o }));
 
   for (const rec of records) {
-    if (rec.syncState === 'synced') continue;
+    if (!offline && rec.syncState === 'synced') continue;
     if (rec.kind === 'inspection_item') {
       const p = rec.payload as DraftChecklistItem;
       const match =
@@ -659,7 +745,8 @@ function overlay(
       const p = rec.payload as LocalEvidence & Partial<LocalVoiceNote>;
       const isVoice = typeof p.durationMs === 'number';
       const o = observations.find((ob) => ob.id === p.observationId);
-      if (o && !isVoice) o.evidenceCount += 1;
+      if (o?.evidenceIds?.includes(p.id)) continue;
+      if (o && !isVoice && !p.isSimulated && p.kind !== 'video') o.evidenceCount += 1;
       if (o && isVoice) o.voiceCount = (o.voiceCount ?? 0) + 1;
     }
   }
@@ -667,15 +754,20 @@ function overlay(
 }
 
 export async function loadDraftOffline(id: string): Promise<InspectionDraft> {
+  const cached = await getRecord<InspectionDraft>('inspection', id);
   try {
-    const server = await repo.fetchDraft(id);
+    if (!getOnline()) throw new OfflineError();
+    if (cached && (await opsForInspection(id)).some((op) => op.op === 'upsert_inspection' && op.status !== 'done')) {
+      return overlay(cached.payload, await getRecords(id));
+    }
+    const server = await repo.fetchDraft(id, cached?.payload.items);
+    if (cached?.syncState === 'queued' && server.status === 'in_progress') return overlay(cached.payload, await getRecords(id));
     await putRecord('inspection', id, id, server, 'synced');
     const records = await getRecords(id);
     const pending = records.filter((r) => r.kind !== 'inspection' && r.syncState !== 'synced');
     return pending.length ? overlay(server, pending) : server;
   } catch (e) {
     if (!(e instanceof OfflineError)) throw e;
-    const cached = await getRecord<InspectionDraft>('inspection', id);
     if (!cached) {
       throw new Error('This inspection is not available offline. Reconnect and try again.');
     }
@@ -683,18 +775,23 @@ export async function loadDraftOffline(id: string): Promise<InspectionDraft> {
     return overlay(
       cached.payload,
       records.filter((r) => r.kind !== 'inspection'),
+      true,
     );
   }
 }
 
-export async function listInspectionsOffline(): Promise<repo.InspectionListRow[]> {
+export async function listInspectionsOffline(
+  { localOnly = false, inspectorId }: { localOnly?: boolean; inspectorId?: string } = {},
+): Promise<repo.InspectionListRow[]> {
   let server: repo.InspectionListRow[] = [];
-  let offline = false;
-  try {
-    server = await repo.fetchInspectionList();
-  } catch (e) {
-    if (!(e instanceof OfflineError)) throw e;
-    offline = true;
+  let offline = localOnly;
+  if (!localOnly) {
+    try {
+      server = await repo.fetchInspectionList(inspectorId);
+    } catch (e) {
+      if (!(e instanceof OfflineError)) throw e;
+      offline = true;
+    }
   }
 
   const byId = new Map(server.map((r) => [r.id, { ...r } as repo.InspectionListRow]));
@@ -707,6 +804,8 @@ export async function listInspectionsOffline(): Promise<repo.InspectionListRow[]
 
     const rec = await getRecord<InspectionDraft>('inspection', lid);
     const d = rec?.payload;
+    if (inspectorId && d && d.inspectorId !== inspectorId) continue;
+    if (inspectorId && !d && !byId.has(lid)) continue;
 
     // progress detail from the local snapshot + un-synced overlay (no network)
     let answered: number | undefined;
@@ -728,6 +827,10 @@ export async function listInspectionsOffline(): Promise<repo.InspectionListRow[]
     const existing = byId.get(lid);
     if (existing) {
       existing.syncState = state;
+      if (d?.status === 'submitted' && existing.status === 'in_progress') {
+        existing.status = d.status;
+        existing.submittedAt = d.submittedAt;
+      }
       if (answered !== undefined) {
         existing.answered = answered;
         existing.itemCount = itemCount;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ResizeMode, Video } from 'expo-av';
 import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { theme } from '@/lib/theme';
 import { useI18n } from '@/lib/i18n';
@@ -22,6 +23,7 @@ import {
   type LocalEvidence,
 } from '@/features/inspection/offlineRepo';
 import { CameraCaptureModal } from './CameraCaptureModal';
+import { getRecords } from '@/features/inspection/localStore';
 import { PhotoViewer, type ViewerPhoto } from './PhotoViewer';
 
 interface Props {
@@ -33,6 +35,7 @@ interface Props {
   /** creates the observation on demand and returns its id */
   ensureObservation: () => Promise<string>;
   onCountChange?: (count: number) => void;
+  onLocation?: (location: LocationResult) => void;
 }
 
 const LOCATION_MESSAGE: Record<LocationResult['status'], string> = {
@@ -51,6 +54,7 @@ export function EvidenceCapture({
   observationId,
   ensureObservation,
   onCountChange,
+  onLocation,
 }: Props) {
   const { t } = useI18n();
   const [items, setItems] = useState<EvidenceRow[]>([]);
@@ -58,6 +62,7 @@ export function EvidenceCapture({
   const [pending, setPending] = useState<PendingImage | null>(null);
   const [location, setLocation] = useState<LocationResult>({ status: 'idle' });
   const [busy, setBusy] = useState<null | 'pick' | 'upload' | 'gps'>(null);
+  const [locating, setLocating] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -99,41 +104,47 @@ export function EvidenceCapture({
   useEffect(() => {
     if (!observationId) return;
     let cancelled = false;
-    listEvidence(observationId)
-      .then((rows) => {
-        if (!cancelled) {
-          setItems(rows);
-          // server rows that synced replace their local placeholders
-          setLocals((prev) => {
-            const serverIds = new Set(rows.map((r) => r.id));
-            const remaining = prev.filter((l) => !serverIds.has(l.id));
-            onCountChange?.(rows.length + remaining.length);
-            return remaining;
-          });
-        }
-      })
-      .catch(() => {});
+    void Promise.all([listEvidence(observationId).catch(() => []), getRecords(inspectionId)]).then(([rows, records]) => {
+      if (cancelled) return;
+      setItems(rows);
+      const serverIds = new Set(rows.map((row) => row.id));
+      const queued = records.filter((record) => record.kind === 'evidence' && record.syncState !== 'synced' && !serverIds.has(record.id))
+        .map((record) => record.payload as LocalEvidence & { durationMs?: number })
+        .filter((record) => record.observationId === observationId && record.durationMs === undefined);
+      setLocals((previous) => {
+        const photos = new Map(previous.filter((record) => !serverIds.has(record.id)).map((record) => [record.id, record]));
+        for (const record of queued) photos.set(record.id, record);
+        return [...photos.values()];
+      });
+    }).catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [observationId, onCountChange]);
+  }, [inspectionId, observationId]);
+
+  useEffect(() => {
+    onCountChange?.(items.filter((row) => !row.isSimulated && !row.mimeType?.startsWith('video/')).length +
+      locals.filter((row) => !row.isSimulated && row.kind !== 'video').length);
+  }, [items, locals, onCountChange]);
 
   // when a photo is picked/taken, start fetching GPS in the background
   const receiveImage = useCallback((img: PendingImage) => {
     setError(null);
     setPending(img);
     setLocation({ status: 'idle' });
-    setBusy('gps');
-    captureLocation()
-      .then(setLocation)
-      .finally(() => setBusy(null));
-  }, []);
+    if (img.source !== 'camera') return;
+    setLocating(true);
+    void (img.locationFix ?? captureLocation()).then((result) => {
+      setLocation(result);
+      onLocation?.(result);
+    }).finally(() => setLocating(false));
+  }, [onLocation]);
 
   const pick = useCallback(
-    async (simulated: boolean) => {
+    async (simulated: boolean, kind: 'photo' | 'video' = 'photo') => {
       setBusy('pick');
       setError(null);
-      const outcome = await pickFromLibrary(simulated);
+      const outcome = await pickFromLibrary(simulated, kind);
       setBusy(null);
       if (outcome.image) receiveImage(outcome.image);
       else if (outcome.error === 'permission-blocked')
@@ -149,6 +160,7 @@ export function EvidenceCapture({
     setError(null);
     try {
       const obsId = await ensureObservation();
+      const fix = pending.locationFix ? await pending.locationFix : location;
       const rec = await addEvidenceOffline({
         image: pending,
         mineId,
@@ -156,17 +168,16 @@ export function EvidenceCapture({
         observationId: obsId,
         uploadedBy,
         location:
-          location.status === 'captured'
+          fix.status === 'captured'
             ? {
-                latitude: location.latitude,
-                longitude: location.longitude,
-                accuracy: location.accuracy ?? null,
+                latitude: fix.latitude,
+                longitude: fix.longitude,
+                accuracy: fix.accuracy ?? null,
+                capturedAt: fix.capturedAt,
               }
             : null,
       });
-      const nextLocals = [...locals, rec];
-      setLocals(nextLocals);
-      onCountChange?.(items.length + nextLocals.length);
+      setLocals((previous) => [...previous.filter((item) => item.id !== rec.id), rec]);
       setPending(null);
       setLocation({ status: 'idle' });
     } catch (e) {
@@ -181,19 +192,18 @@ export function EvidenceCapture({
     inspectionId,
     uploadedBy,
     location,
-    items,
-    locals,
-    onCountChange,
   ]);
 
   const removeLocal = useCallback(
     async (rec: LocalEvidence) => {
-      await cancelEvidenceOffline(rec.id, rec.localUri).catch(() => {});
-      const next = locals.filter((l) => l.id !== rec.id);
-      setLocals(next);
-      onCountChange?.(items.length + next.length);
+      try {
+        await cancelEvidenceOffline(rec.id, rec.localUri);
+        setLocals((previous) => previous.filter((item) => item.id !== rec.id));
+      } catch (error) {
+        setError(error instanceof Error ? error.message : 'Could not remove the evidence.');
+      }
     },
-    [locals, items, onCountChange],
+    [],
   );
 
   const remove = useCallback(
@@ -202,20 +212,12 @@ export function EvidenceCapture({
         await deleteEvidence({ id: row.id, storagePath: row.storagePath });
         const next = items.filter((i) => i.id !== row.id);
         setItems(next);
-        onCountChange?.(next.length);
       } catch {
         setError('Could not remove the evidence.');
       }
     },
-    [items, onCountChange],
+    [items],
   );
-
-  const retryGps = useCallback(() => {
-    setBusy('gps');
-    captureLocation()
-      .then(setLocation)
-      .finally(() => setBusy(null));
-  }, []);
 
   return (
     <View style={styles.wrap}>
@@ -257,9 +259,11 @@ export function EvidenceCapture({
       {pending ? (
         <AppCard style={styles.pendingCard}>
           <View style={styles.pendingRow}>
-            <Image source={{ uri: pending.uri }} style={styles.pendingThumb} />
+            {pending.kind === 'video' ? (
+              <Video source={{ uri: pending.uri }} style={styles.pendingThumb} useNativeControls resizeMode={ResizeMode.CONTAIN} />
+            ) : <Image source={{ uri: pending.uri }} style={styles.pendingThumb} />}
             <View style={styles.pendingMeta}>
-              {pending.simulated ? (
+              {pending.kind === 'video' ? <AppText variant="caption">Video clip</AppText> : pending.simulated ? (
                 <StatusBadge label={SIMULATED_EVIDENCE_LABEL} tone="warning" dot={false} />
               ) : (
                 <AppText variant="caption" tone="secondary">
@@ -287,7 +291,7 @@ export function EvidenceCapture({
                       : theme.color.textSecondary
                   }
                 >
-                  {busy === 'gps'
+                  {locating
                     ? 'Getting location...'
                     : location.status === 'captured'
                       ? formatCoords(location.latitude, location.longitude)
@@ -296,16 +300,6 @@ export function EvidenceCapture({
               </View>
             </View>
           </View>
-
-          {location.status !== 'captured' && busy !== 'gps' ? (
-            <AppButton
-              label="Retry location"
-              variant="ghost"
-              icon="location"
-              onPress={retryGps}
-              style={styles.retryLoc}
-            />
-          ) : null}
 
           <View style={styles.pendingActions}>
             <View style={styles.pendingBtn}>
@@ -323,7 +317,7 @@ export function EvidenceCapture({
             </View>
             <View style={styles.pendingBtn}>
               <AppButton
-                label={busy === 'upload' ? 'Uploading...' : 'Attach evidence'}
+                label={busy === 'upload' ? 'Saving evidence…' : 'Attach evidence'}
                 icon="completed"
                 fullWidth
                 onPress={attach}
@@ -360,10 +354,10 @@ export function EvidenceCapture({
       ) : null}
       {!pending ? (
         <AppButton
-          label="Add simulated image (demo)"
+          label="Attach short video"
           variant="ghost"
-          icon="ai"
-          onPress={() => pick(true)}
+          icon="image"
+          onPress={() => pick(false, 'video')}
           disabled={busy !== null}
           style={styles.simBtn}
         />

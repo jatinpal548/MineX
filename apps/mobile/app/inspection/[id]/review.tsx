@@ -19,7 +19,7 @@ import {
 } from '@/components/ui';
 import { Icon } from '@/components/Icon';
 import { useInspection } from '@/features/inspection/InspectionContext';
-import { computeProgress } from '@/features/inspection/types';
+import { computeProgress, missingFailureEvidence } from '@/features/inspection/types';
 import type { RiskLevel } from '@coalguard/types';
 
 const RISK_TONE: Record<RiskLevel, 'safe' | 'warning' | 'highRisk' | 'critical'> = {
@@ -83,7 +83,8 @@ export default function ReviewScreen() {
     return null;
   }
 
-  const canSubmit = progress.mandatoryRemaining === 0 && !saving;
+  const failuresWithoutEvidence = missingFailureEvidence(draft);
+  const canSubmit = progress.mandatoryRemaining === 0 && failuresWithoutEvidence === 0 && !saving;
   const actionCount = draft.observations.filter((o) => o.correctiveActionId).length;
   const locatedCount = draft.observations.filter((o) => o.hasLocation).length;
   const photoTotal = draft.observations.reduce((s, o) => s + (o.evidenceCount ?? 0), 0);
@@ -224,6 +225,11 @@ export default function ReviewScreen() {
       ) : null}
 
       {/* SUBMIT */}
+      {failuresWithoutEvidence > 0 ? (
+        <AppText variant="caption" color={theme.color.status.warning.text} style={styles.gateNote}>
+          {failuresWithoutEvidence} failed check(s) need a photo or a documented photography exception.
+        </AppText>
+      ) : null}
       {progress.mandatoryRemaining > 0 ? (
         <AppText variant="caption" color={theme.color.status.warning.text} style={styles.gateNote}>
           {progress.mandatoryRemaining} required check

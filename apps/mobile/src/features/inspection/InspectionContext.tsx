@@ -110,9 +110,8 @@ export function InspectionProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const result = await submitInspectionOffline(draft);
-      const submittedDraft: InspectionDraft = { ...draft, status: 'submitted' };
-      setDraft(submittedDraft);
-      return { draft: submittedDraft, synced: result.synced };
+      setDraft(result.draft);
+      return result;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not submit the inspection.');
       return null;

@@ -1,3 +1,4 @@
+import { DictationButton } from '@/components/inspection/DictationButton';
 import { useCallback, useRef, useState } from 'react';
 import {
   Alert,
@@ -27,10 +28,8 @@ import {
 } from '@/components/ui';
 import { Icon } from '@/components/Icon';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { LocationCard } from '@/components/inspection/LocationCard';
 import { ParentEvidenceStrip } from '@/components/inspection/ParentEvidenceStrip';
 import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
-import { captureLocation } from '@/lib/location/capture';
 import type { LocationResult } from '@/lib/media/types';
 import { saveQuickObservationOffline } from '@/features/inspection/offlineRepo';
 
@@ -53,7 +52,6 @@ export default function QuickObservationScreen() {
   const [risk, setRisk] = useState<RiskLevel>('medium');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState<LocationResult | null>(null);
-  const [gpsBusy, setGpsBusy] = useState(false);
   const [ai, setAi] = useState<{ risk: RiskLevel; consequence: string; action: string } | null>(null);
   const [busy, setBusy] = useState<null | 'save' | 'ai'>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,14 +59,6 @@ export default function QuickObservationScreen() {
   const canSave = title.trim().length >= 3;
   const mineId = user.mine.mineId;
 
-  const onCaptureGps = useCallback(async () => {
-    setGpsBusy(true);
-    try {
-      setLocation(await captureLocation());
-    } finally {
-      setGpsBusy(false);
-    }
-  }, []);
 
   const runAi = useCallback(() => {
     if (!canSave) {
@@ -232,11 +222,12 @@ export default function QuickObservationScreen() {
               style={[styles.input, styles.multiline]}
               accessibilityLabel={t('obs.description')}
             />
+          <DictationButton onText={(text) => setDescription((current) => [current.trim(), text].filter(Boolean).join('\n').slice(0, 4000))} />
           </View>
 
           <View style={styles.field}>
-            <SectionHeader title={t('obs.location')} />
-            <LocationCard location={location} capturing={gpsBusy} onCapture={onCaptureGps} />
+            <AppText variant="caption" tone="secondary">{location ? 'Photo location: ' + location.status : 'Location is captured automatically with camera photos.'}</AppText>
+
           </View>
 
           <View style={styles.field}>
@@ -246,7 +237,7 @@ export default function QuickObservationScreen() {
                 parent={{ kind: 'observation', observationId: obsId, groupId: obsId }}
                 mineId={mineId!}
                 uploadedBy={user.userId!}
-                location={location}
+                onLocation={setLocation}
                 ensureParent={persist}
               />
             ) : null}

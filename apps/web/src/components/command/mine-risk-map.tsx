@@ -12,6 +12,8 @@ export interface MineRiskMapProps {
   zoom?: number;
   /** compact = dashboard preview (adds an "Open full map" overlay link) */
   compact?: boolean;
+  /** Green survey styling for the Command overview. */
+  survey?: boolean;
   focusId?: string;
   /**
    * Defer loading the Leaflet bundle until the map scrolls into view. Used on

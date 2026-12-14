@@ -33,7 +33,7 @@ export function ParentEvidenceStrip({
   uploadedBy,
   editable = true,
   captions = false,
-  location,
+  onLocation,
   ensureParent,
 }: {
   parent: Parent;
@@ -42,7 +42,7 @@ export function ParentEvidenceStrip({
   editable?: boolean;
   /** show each stored photo's caption beneath its thumbnail (read-only history) */
   captions?: boolean;
-  location?: LocationResult | null;
+  onLocation?: (location: LocationResult) => void;
   /** persist + queue the parent (incident) row before the first photo, so the
    *  evidence FK / dependency exists. No-op for parents that already exist. */
   ensureParent?: () => Promise<void>;
@@ -52,6 +52,7 @@ export function ParentEvidenceStrip({
   const [locals, setLocals] = useState<LocalEvidence[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<null | 'pick' | 'cam'>(null);
+  const [locationStatus, setLocationStatus] = useState<LocationResult['status'] | 'locating'>('idle');
   const [cameraOpen, setCameraOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -114,10 +115,13 @@ export function ParentEvidenceStrip({
     async (img: Parameters<typeof addParentEvidenceOffline>[0]['image']) => {
       setError(null);
       try {
+        if (img.source === 'camera') setLocationStatus('locating');
+        const gps = img.source === 'camera' ? img.locationFix ?? captureLocation() : Promise.resolve(null);
         if (ensureParent) await ensureParent();
-        let loc = location ?? null;
-        if (!loc || loc.status !== 'captured') {
-          loc = await captureLocation().catch(() => null);
+        const loc = await gps;
+        if (loc) {
+          setLocationStatus(loc.status);
+          onLocation?.(loc);
         }
         const rec = await addParentEvidenceOffline({
           image: img,
@@ -126,15 +130,16 @@ export function ParentEvidenceStrip({
           parent,
           location:
             loc && loc.status === 'captured'
-              ? { latitude: loc.latitude, longitude: loc.longitude, accuracy: loc.accuracy ?? null }
+              ? { latitude: loc.latitude, longitude: loc.longitude, accuracy: loc.accuracy ?? null, capturedAt: loc.capturedAt }
               : null,
         });
         setLocals((p) => [...p, rec]);
       } catch (e) {
+        setLocationStatus((status) => status === 'locating' ? 'unavailable' : status);
         setError(e instanceof Error ? e.message : t('evi.uploadFailed'));
       }
     },
-    [mineId, uploadedBy, parent, location, ensureParent, t],
+    [mineId, uploadedBy, parent, onLocation, ensureParent, t],
   );
 
   const pick = useCallback(
@@ -156,6 +161,9 @@ export function ParentEvidenceStrip({
 
   return (
     <View style={styles.wrap}>
+      {locationStatus !== 'idle' ? <AppText variant="caption" tone="secondary" accessibilityLiveRegion="polite">
+        {locationStatus === 'locating' ? 'Finding photo location…' : 'Photo location: ' + locationStatus}
+      </AppText> : null}
       {photos.length > 0 ? (
         <View style={styles.grid}>
           {server
