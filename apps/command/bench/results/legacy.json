@@ -1,0 +1,210 @@
+{
+  "summary": {
+    "label": "legacy",
+    "cold": {
+      "readyMs": 373,
+      "lcp": 760,
+      "cls": 0.0001,
+      "ttfb": 133,
+      "jsKB": 192
+    },
+    "nav": {
+      "first /inspections": {
+        "medianMs": 6275,
+        "inp": 40
+      },
+      "first /observations": {
+        "medianMs": 94,
+        "inp": 32
+      },
+      "first /corrective-actions": {
+        "medianMs": 108,
+        "inp": 24
+      },
+      "first /compliance": {
+        "medianMs": 118,
+        "inp": 24
+      },
+      "first /grievances": {
+        "medianMs": 198,
+        "inp": 40
+      },
+      "first /dashboard": {
+        "medianMs": 110,
+        "inp": 40
+      },
+      "revisit /inspections": {
+        "medianMs": 124,
+        "inp": 32
+      },
+      "revisit /corrective-actions": {
+        "medianMs": 98,
+        "inp": 32
+      },
+      "revisit /dashboard": {
+        "medianMs": 82,
+        "inp": 0
+      }
+    },
+    "navMedianMs": 111,
+    "navP95Ms": 6275,
+    "inpMax": 40
+  },
+  "raw": {
+    "label": "legacy",
+    "base": "http://localhost:3100",
+    "date": "2026-12-14T17:43:26.888Z",
+    "rounds": 3,
+    "cold": [
+      {
+        "readyMs": 628,
+        "lcp": 788,
+        "cls": 0.0001,
+        "ttfb": 259,
+        "jsKB": 197
+      },
+      {
+        "readyMs": 373,
+        "lcp": 572,
+        "cls": 0.0001,
+        "ttfb": 119,
+        "jsKB": 192
+      },
+      {
+        "readyMs": 222,
+        "lcp": 760,
+        "cls": 0.0001,
+        "ttfb": 133,
+        "jsKB": 192
+      }
+    ],
+    "nav": {
+      "first /inspections": [
+        {
+          "ms": 6070,
+          "inp": 40
+        },
+        {
+          "ms": 6275,
+          "inp": 40
+        },
+        {
+          "ms": 6424,
+          "inp": 24
+        }
+      ],
+      "first /observations": [
+        {
+          "ms": 94,
+          "inp": 32
+        },
+        {
+          "ms": 89,
+          "inp": 0
+        },
+        {
+          "ms": 104,
+          "inp": 32
+        }
+      ],
+      "first /corrective-actions": [
+        {
+          "ms": 90,
+          "inp": 24
+        },
+        {
+          "ms": 183,
+          "inp": 24
+        },
+        {
+          "ms": 108,
+          "inp": 24
+        }
+      ],
+      "first /compliance": [
+        {
+          "ms": 174,
+          "inp": 24
+        },
+        {
+          "ms": 86,
+          "inp": 0
+        },
+        {
+          "ms": 118,
+          "inp": 32
+        }
+      ],
+      "first /grievances": [
+        {
+          "ms": 198,
+          "inp": 40
+        },
+        {
+          "ms": 170,
+          "inp": 40
+        },
+        {
+          "ms": 213,
+          "inp": 40
+        }
+      ],
+      "first /dashboard": [
+        {
+          "ms": 110,
+          "inp": 40
+        },
+        {
+          "ms": 102,
+          "inp": 40
+        },
+        {
+          "ms": 126,
+          "inp": 40
+        }
+      ],
+      "revisit /inspections": [
+        {
+          "ms": 124,
+          "inp": 32
+        },
+        {
+          "ms": 122,
+          "inp": 32
+        },
+        {
+          "ms": 127,
+          "inp": 24
+        }
+      ],
+      "revisit /corrective-actions": [
+        {
+          "ms": 111,
+          "inp": 32
+        },
+        {
+          "ms": 91,
+          "inp": 24
+        },
+        {
+          "ms": 98,
+          "inp": 32
+        }
+      ],
+      "revisit /dashboard": [
+        {
+          "ms": 82,
+          "inp": 0
+        },
+        {
+          "ms": 74,
+          "inp": 0
+        },
+        {
+          "ms": 95,
+          "inp": 0
+        }
+      ]
+    }
+  }
+}

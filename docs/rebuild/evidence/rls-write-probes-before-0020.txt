@@ -1,0 +1,16 @@
+worker inserts quick observation (own, no inspection) | allowed
+worker inserts observation linked to an inspection | allowed
+worker inserts observation for another mine | denied (42501)
+inspector inserts inspection at own mine | allowed
+inspector inserts inspection at other mine | denied (42501)
+manager updates corrective action at own mine | allowed
+manager moves corrective action to another mine | denied (0A000)
+worker updates a task not assigned to them | denied (0A000)
+worker inserts evidence on own observation | denied (42501)
+worker inserts evidence on someone else's finding | denied (42501)
+hr inserts attendance at own mine | allowed
+worker inserts attendance | denied (42501)
+worker raises grievance (own, open, unassigned) | allowed
+manager writes audit log for own mine | allowed
+inspector writes inspection item on own-mine inspection | allowed
+contractor reads-only: inserts compliance record | denied (42501)
