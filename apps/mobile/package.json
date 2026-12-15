@@ -9,7 +9,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:apk:local": "node scripts/build-apk.mjs"
   },
   "dependencies": {
     "@coalguard/config": "*",
@@ -50,7 +51,9 @@
   "expo": {
     "doctor": {
       "reactNativeDirectoryCheck": {
-        "exclude": ["expo-av"],
+        "exclude": [
+          "expo-av"
+        ],
         "listUnknownPackages": false
       }
     }
