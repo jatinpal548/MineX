@@ -88,7 +88,8 @@ function Workflow({ g }: { g: GrievanceDetail }) {
       { t, resolvedAt: new Date().toISOString() },
       {
         onSuccess: (res) => {
-          setNote('');
+          // Only the step that used the note clears it; an earlier step must not wipe text typed meanwhile.
+          if (t.kind === 'resolve' || t.kind === 'close') setNote('');
           toast.success(success);
           if (res.auditFailed) toast.error('Status saved, but the audit entry could not be written.');
         },

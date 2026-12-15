@@ -102,12 +102,13 @@ export default function RiskMap({ points, center, focusId, onOpenObservation, he
       .catch((err: unknown) => {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : 'The map library could not be loaded.');
       });
+    const markers = markersRef.current;
     return () => {
       cancelled = true;
       mapRef.current?.remove();
       mapRef.current = null;
       layerRef.current = null;
-      markersRef.current.clear();
+      markers.clear();
     };
     // The map is created once per mount; centre changes are handled by the markers effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps

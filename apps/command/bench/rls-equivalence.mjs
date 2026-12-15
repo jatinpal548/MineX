@@ -27,11 +27,24 @@ const users = psql(`select id || '|' || email from public.profiles where email l
   .split('\n')
   .map((l) => l.split('|'));
 
-for (const [id, email] of users) {
+const only = process.env.RLS_USERS?.split(',');
+for (const [id, email] of users.filter(([, e]) => !only || only.some((o) => e.startsWith(o)))) {
   const selects = TABLES.map(
     (t) => `select '${t}', count(*), md5(coalesce(string_agg(${t === 'dispatch_rounds' ? 'id::text' : 'id::text'}, ',' order by id), '')) from public.${t}`,
   ).join(' union all ');
+  // --original: evaluate with the pre-0020 policy expressions (restored inside this transaction only).
+  const restore = process.argv.includes('--original')
+    ? `do $r$ declare b record; stmt text; begin
+         for b in select * from public._policy_backup_0020 loop
+           if not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = b.tablename and p.policyname = b.policyname) then continue; end if;
+           stmt := format('alter policy %I on public.%I', b.policyname, b.tablename);
+           if b.qual is not null then stmt := stmt || format(' using (%s)', b.qual); end if;
+           if b.with_check is not null then stmt := stmt || format(' with check (%s)', b.with_check); end if;
+           execute stmt;
+         end loop; end $r$;`
+    : '';
   const out = psql(`begin;
+${restore}
 select set_config('request.jwt.claims', json_build_object('sub','${id}','role','authenticated')::text, true);
 set local role authenticated;
 set local statement_timeout = 0;
