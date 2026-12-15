@@ -8,15 +8,6 @@ const fs = require('fs');
 const path = require('path');
 const { withAndroidManifest, withDangerousMod, withGradleProperties } = require('expo/config-plugins');
 
-function lanHost() {
-  try {
-    const u = new URL(process.env.EXPO_PUBLIC_WEB_API_URL || '');
-    return u.protocol === 'http:' ? u.hostname : null;
-  } catch {
-    return null;
-  }
-}
-
 function networkSecurityXml() {
   // HTTPS only: Supabase and the AI backend are both https://. MINEX_ALLOW_CLEARTEXT=1 re-enables
   // plain HTTP for local development against a laptop API.
@@ -56,4 +47,3 @@ module.exports = function withMinexAndroid(config) {
 };
 
 module.exports.networkSecurityXml = networkSecurityXml;
-module.exports.lanHost = lanHost;
