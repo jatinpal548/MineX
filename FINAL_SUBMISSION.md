@@ -33,7 +33,13 @@ All demo accounts use the password `Coalguard#123`. These are fictional demo acc
 
 Other supporting accounts: `maintenance`, `safety`, `hr` and `contractor`, each `.jayant@coalguard.demo`.
 
-## Start the demo
+## Live deployment (recommended for the demo)
+
+- **Web app (HTTPS):** https://minex-command.vercel.app. It serves the same app and the AI API (`/api/ai/*`) on Vercel.
+- **Phone AI server:** in the app, open **Profile → AI server**, enter `https://minex-command.vercel.app` and tap **Save and test**. AI analysis and voice-to-text then work on any network over HTTPS, with no laptop server needed.
+- **Redeploy after changes:** `node scripts/vercel-deploy.mjs`. It needs `npx vercel login` once and reads values from `supabase/.env.final`.
+
+## Start the demo locally (fallback)
 
 You need Node 20+ and this PC on the same Wi-Fi as the phone.
 

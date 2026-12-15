@@ -44,8 +44,9 @@ const vars = {
   ...(env.GROQ_API_KEY ? { GROQ_API_KEY: env.GROQ_API_KEY } : {}),
 };
 for (const [name, value] of Object.entries(vars)) {
-  const sensitive = name === 'GROQ_API_KEY' ? ['--sensitive'] : [];
-  vercel(['env', 'add', name, 'production', '--force', ...sensitive], value);
+  // Supabase URL + anon key are public by design (they ship in the browser bundle); the Groq key is secret.
+  const type = name === 'GROQ_API_KEY' ? 'secret' : 'config';
+  vercel(['env', 'add', name, '--environment', 'production', '--type', type, '--yes', '--force'], value);
 }
 
 const r = spawnSync('npm', ['run', 'build:vercel-api'], { cwd: APP, shell: true, stdio: 'inherit' });
