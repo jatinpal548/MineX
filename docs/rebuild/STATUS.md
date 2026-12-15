@@ -1,34 +1,67 @@
-# MineX rebuild: status and recovery (2026-12-14)
+# MineX rebuild: status (updated 2026-12-15)
 
-## Recovery: the legacy app is preserved in three places
-1. **Git branch `backup/legacy-20261214-224142` and tag `legacy-20261214-224142`.** These hold the exact working tree, including all uncommitted and untracked work such as migrations 0008–0019. Secrets are excluded.
-   - Restore: `git checkout -b restore legacy-20261214-224142`.
-   - Warning: `main` does NOT contain the previously uncommitted work. Do not reset or clean `main`.
-2. **`E:\MineX_Backups\MineX_Legacy_20261214-224142\`**:
-   - `git/minex-all-refs.bundle`: every ref. Restore with `git clone <bundle> MineX-restored`.
-   - `source/minex-working-tree.tar`: the working tree, excluding node_modules, build output and env files.
-   - `secrets/`: env files and the debug keystore, kept locally only. Never commit them.
-3. **Legacy app code** is untouched in `apps/web`. Run it with `npm run web`.
+Branch: `rebuild/web-v2` (on top of the legacy snapshot `legacy-20261214-224142`). `main` is untouched.
+New app: `apps/command`. Legacy app: `apps/web` (unchanged, still runs).
 
-Not backed up: live Supabase data and storage. The hosted project returned HTTP 526 for Auth and REST throughout this session, while Supabase's status page showed no platform incident. It needs owner attention in the Supabase dashboard. Once it is back, export the data before applying any migration.
+## Acceptance criteria
 
-## Done
-- **Audit** (`01a`, `01b`). Root cause, measured: per-row RLS helper calls. Counting visible findings took 11.3 s; list pages hit the 8 s statement timeout; the legacy dashboard showed 0 critical findings at volume (evidence/).
-- **`supabase/migrations/0020_rls_performance.sql` and rollback.** Same visibility for all 8 roles × 28 tables, and the same write-probe results. The count query dropped from 11,334 ms to 13 ms. **Applied locally only. Production needs approval.**
-- **v2 app** (`apps/command`: Vite + React 19 + TanStack Router/Query + Hono API). All legacy screens and workflows are rebuilt. Type-check is clean.
-  - Browser-tested: sign-in, dashboard, every nav page, and the corrective-action verify workflow (database, audit and notification writes confirmed).
-- **Benchmarks** (`apps/command/bench/results`, same conditions: +40 ms RTT, synthetic volume):
+| Criterion | State | Evidence |
+|---|---|---|
+| All existing features implemented and verified | ✅ | `06-feature-parity.md`; 23 E2E workflows checked against the database |
+| Critical security vulnerabilities resolved | ✅ (DB and web) | `07-security-report.md`; 29 DB security tests; 0021 |
+| Critical workflows pass automated tests | ✅ | `08-test-report.md`: 76 Vitest + 23 Playwright, all green |
+| Production build succeeds | ✅ | `npm run build` (SPA + server bundle); `npm run start` checked |
+| No unresolved critical browser or console errors | ✅ | 40 screenshots with 0 console errors (`screens/`) |
+| Performance targets verified | ✅ | `02-benchmarks.md`: nav p95 128 ms, LCP 820 ms cold, INP 48 ms, CLS 0, 0 failures |
+| Mobile compatibility confirmed | ✅ | `11-mobile-compatibility.md`: 14 compatibility tests |
+| Legacy backup verified and restorable | ✅ | `09-backup-verification.md` |
+| Deployment and rollback documented | ✅ | `10-deployment-migration-rollback.md` |
+| **Production rollout** | ⏸ **awaiting owner approval** | needs: fresh backup + `db dump` (DB password), dashboard settings (TOTP on, sign-up off), migrations 0019→0021, deploy |
 
-  | | Legacy, original DB | Legacy + 0020 | v2 |
-  |---|---|---|---|
-  | Failed navigations | 15 of 27 | 0 of 27 | 0 of 27 |
-  | Navigation p95 (content visible) | 6,188 ms | 443 ms | 119 ms |
-  | LCP | 652 ms | 748 ms | 492 ms |
+## Documents (docs/rebuild)
 
-## Remaining
-- **0021 security hardening.** S1–S3 and S8 in 01b, plus a definer RPC for grievance notifications, which RLS currently blocks for non-admins as it did in legacy.
-- **Remaining browser checks.** Grievance transitions, work-proof review, issue assignment, MFA enrollment, risk-map focus and CSV export have not yet been exercised in a browser.
-- **Automated tests:** Vitest unit tests and Playwright end-to-end tests.
-- **Remaining docs:** architecture, design system, parity checklist, security report, deployment guide.
-- **Repeat legacy runs.** The legacy dashboard probe should be re-run under the bench harness.
-- **Deployment.** Apply 0020/0021 to production (with approval and after a data export), set the apps/command env (`.env.example`), and point MineX Field's `EXPO_PUBLIC_WEB_API_URL` at the new origin. The `/api/ai/*` contract is unchanged.
+| File | Contents |
+|---|---|
+| `01a`, `01b` | Audit: web, DB and RLS, mobile |
+| `02-benchmarks.md` | Benchmarks and root-cause measurements |
+| `03-technology-selection.md` | Technology selection |
+| `04-architecture.md` | Architecture |
+| `05-design-system.md` | Design system |
+| `06-feature-parity.md` | Feature parity |
+| `07-security-report.md` | Security report |
+| `08-test-report.md` | Test report |
+| `09-backup-verification.md` | Backup verification |
+| `10-deployment-migration-rollback.md` | Deployment, migration and rollback |
+| `11-mobile-compatibility.md` | Mobile compatibility |
+| `evidence/`, `screens/` | Supporting evidence and screenshots |
+
+## Backups
+
+- `E:\MineX_Backups\MineX_Legacy_20261214-224142`: code bundle, archive and secrets (verified, with SHA256SUMS).
+- `E:\MineX_Backups\MineX_LiveData_20261215-113914`: live tables, storage and auth users (read-only export).
+
+Both secret-bearing folders are restricted to the owner account.
+
+## Database migrations added by the rebuild
+
+- `0020_rls_performance.sql` (+ rollback). Applied locally only.
+- `0021_security_hardening.sql` (+ rollback). Applied locally only.
+- Live is at 0018 without 0008 and 0019: see `10`, section 0.
+
+## Local environment used for testing
+
+- **Stack:** local Supabase started from a scratch copy of `supabase/` (mail port moved because another local stack uses 54324): `npx supabase start --workdir <scratch>/sb`. The repo `supabase/config.toml` now enables TOTP and disables sign-up.
+- **Seeding:** demo seeds, then `apps/command/bench/volume-seed.sql` for realistic volume (local only).
+
+## Deferred to the mobile phase
+
+- Mobile defects listed in `01b` §B7.
+- S9 (push-token re-registration).
+- The Expo 58 upgrade, which clears the remaining toolchain advisories (1 critical and 8 high, none in v2's runtime).
+- Physical-device testing.
+
+## Owner decisions still open
+
+1. Approve the production rollout (`10`, sections 1–4).
+2. Supabase dashboard: disable public sign-up; confirm TOTP MFA is enabled.
+3. Whether to drop the legacy `profiles.mfa_*` columns once v2 is primary. They exist only on databases that applied 0008; live never did.
