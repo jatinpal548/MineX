@@ -13,6 +13,7 @@ import type {
   RiskClassificationResult,
 } from './types';
 import { MockLlmProvider, MockOcrProvider } from './providers/mock';
+import { GROQ_BASE_URL, OPENAI_BASE_URL, OpenAiCompatibleLlmProvider } from './providers/openai-compatible';
 import { localRiskHeuristic } from './heuristic';
 
 export * from './types';
@@ -41,12 +42,28 @@ export function getLlmProvider(): LlmProvider {
   if (llmSingleton) return llmSingleton;
 
   const provider = (process.env.AI_PROVIDER ?? 'mock').toLowerCase();
+  const key = process.env.AI_API_KEY || '';
   switch (provider) {
+    case 'groq': {
+      const apiKey = key || process.env.GROQ_API_KEY || '';
+      if (!apiKey) break;
+      llmSingleton = new OpenAiCompatibleLlmProvider('groq', process.env.AI_MODEL || 'llama-3.3-70b-versatile', GROQ_BASE_URL, apiKey);
+      return llmSingleton;
+    }
+    case 'openai': {
+      const apiKey = key || process.env.OPENAI_API_KEY || '';
+      if (!apiKey) break;
+      llmSingleton = new OpenAiCompatibleLlmProvider('openai', process.env.AI_MODEL || 'gpt-4o-mini', OPENAI_BASE_URL, apiKey);
+      return llmSingleton;
+    }
     case 'mock':
     default:
       llmSingleton = new MockLlmProvider();
       return llmSingleton;
   }
+  // Provider named but no key: stay honest and use the labelled local heuristic.
+  llmSingleton = new MockLlmProvider();
+  return llmSingleton;
 }
 
 export function getOcrProvider(): OcrProvider {
@@ -81,7 +98,11 @@ export async function classifyRisk(
   const llm = getLlmProvider();
   const isMock = llm.name === 'mock';
 
-  const res = await llm.complete({
+  if (isMock) return localRiskHeuristic(input);
+
+  let res: Awaited<ReturnType<typeof llm.complete>>;
+  try {
+    res = await llm.complete({
     json: true,
     temperature: 0,
     messages: [
@@ -91,9 +112,9 @@ export async function classifyRisk(
         content: JSON.stringify(input),
       },
     ],
-  });
-
-  if (isMock) {
+    });
+  } catch {
+    // Provider unreachable: fall back to the labelled local heuristic (simulated: true).
     return localRiskHeuristic(input);
   }
 

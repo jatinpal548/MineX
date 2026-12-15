@@ -31,3 +31,8 @@ enable_confirmations = false
 
 [functions.dispatch-maintenance]
 verify_jwt = false
+
+[db.seed]
+# Reference data, then the final demo dataset (fictional, labelled demo).
+enabled = true
+sql_paths = ["./seed/seed.sql", "./seed/final/demo.sql"]

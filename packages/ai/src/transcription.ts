@@ -34,12 +34,17 @@ class NoTranscriptionProvider implements TranscriptionProvider {
 }
 
 class OpenAiTranscriptionProvider implements TranscriptionProvider {
-  readonly name = 'openai';
   private readonly maxBytes = 3_500_000;
+  constructor(
+    readonly name: string,
+    private readonly endpoint: string,
+    private readonly keyEnv: string,
+    private readonly defaultModel: string,
+  ) {}
 
   async transcribeAudio(input: TranscriptionInput): Promise<TranscriptionResult> {
     const unavailable = { available: false, simulated: false, provider: this.name };
-    const apiKey = process.env.TRANSCRIBE_API_KEY || process.env.OPENAI_API_KEY;
+    const apiKey = process.env.TRANSCRIBE_API_KEY || process.env[this.keyEnv];
     if (!apiKey) return unavailable;
     let bytes = input.bytes;
     if (!bytes && input.audioUrl) {
@@ -50,10 +55,10 @@ class OpenAiTranscriptionProvider implements TranscriptionProvider {
     if (!bytes?.byteLength || bytes.byteLength > this.maxBytes) return unavailable;
     const form = new FormData();
     form.set('file', new Blob([Uint8Array.from(bytes)], { type: 'audio/mp4' }), 'recording.m4a');
-    form.set('model', process.env.TRANSCRIBE_MODEL || 'gpt-transcribe');
+    form.set('model', process.env.TRANSCRIBE_MODEL || this.defaultModel);
     form.set('prompt', 'Indian coal mine field report. Transcribe spoken Hindi and English, including mixed Hindi-English. Preserve the original language and technical terms such as conveyor, methane, interlock, highwall, roof bolt, sparking and haulage.');
     if (input.languageHint === 'hi' || input.languageHint === 'en') form.set('language', input.languageHint);
-    const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    const response = await fetch(this.endpoint, {
       method: 'POST', headers: { Authorization: 'Bearer ' + apiKey }, body: form,
       signal: AbortSignal.timeout(30_000),
     });
@@ -71,7 +76,11 @@ export function getTranscriptionProvider(): TranscriptionProvider {
   const provider = (process.env.TRANSCRIBE_PROVIDER ?? 'none').toLowerCase();
   switch (provider) {
     case 'openai':
-      singleton = new OpenAiTranscriptionProvider();
+      singleton = new OpenAiTranscriptionProvider('openai', 'https://api.openai.com/v1/audio/transcriptions', 'OPENAI_API_KEY', 'gpt-4o-mini-transcribe');
+      return singleton;
+    case 'groq':
+      // Whisper large-v3 handles Hindi, English and mixed Hindi-English speech.
+      singleton = new OpenAiTranscriptionProvider('groq', 'https://api.groq.com/openai/v1/audio/transcriptions', 'GROQ_API_KEY', 'whisper-large-v3');
       return singleton;
     case 'none':
     default:
