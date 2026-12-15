@@ -22,6 +22,17 @@
         "@coalguard/command"
       ],
       "port": 5173
+    },
+    {
+      "name": "command-api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:api",
+        "--workspace",
+        "@coalguard/command"
+      ],
+      "port": 8788
     }
   ]
 }
