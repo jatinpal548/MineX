@@ -51,6 +51,8 @@ export default function ChecklistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [active, setActive] = useState(0);
+  const listRef = useRef<ScrollView>(null);
   const { t } = useI18n();
   const { draft, loading, saving, error, load, setResponse, setNotes, saveProgress } =
     useInspection();
@@ -195,136 +197,126 @@ export default function ChecklistScreen() {
   }
 
   const pct = progress.total ? Math.round((progress.answered / progress.total) * 100) : 0;
+  const current = Math.min(active, Math.max(sections.length - 1, 0));
+  const [sectionName, sectionItems] = sections[current] ?? ['', []];
+  const isLast = current >= sections.length - 1;
+  const goTo = (index: number) => {
+    setActive(index);
+    listRef.current?.scrollTo({ y: 0, animated: false });
+  };
 
-  /* -------------------------------- main -------------------------------- */
-  //
-  // Layout:
-  //   SafeAreaView (top/left/right insets)
-  //     KeyboardAvoidingView (iOS only; Android uses windowSoftInputMode=adjustResize)
-  //       View header                    - fixed, intrinsic height
-  //       ScrollView (flex: 1)           - the ONLY scroll region
-  //       View footer                    - fixed sibling, its own layout space,
-  //                                        lifted above the nav bar by insets.bottom
-  //
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={styles.flex} behavior="padding" enabled={Platform.OS === 'ios'}>
-        {/* header + progress - fixed, above the scroll region */}
+        {/* ---------- header: title, overall progress, save state ---------- */}
         <View style={styles.header}>
           <AppHeader
             title={draft.templateName}
-            subtitle={t('checklist.answered', {
-              answered: progress.answered,
-              total: progress.total,
-            })}
             showBack
             right={
               <View style={styles.headerRight}>
-                <View style={styles.headerBadges}>
-                  <SyncBadge />
-                  <ConnectivityBadge variant="compact" />
-                </View>
-                <IconButton
-                  icon="remove"
-                  accessibilityLabel={t('action.deleteDraft')}
-                  onPress={onDelete}
-                  disabled={deleting}
-                />
+                <SyncBadge />
+                <IconButton icon="remove" accessibilityLabel={t('action.deleteDraft')} onPress={onDelete} disabled={deleting} />
               </View>
             }
           />
-          <AppText variant="caption" tone="secondary">{pct}% complete</AppText>
+          <View style={styles.overallRow}>
+            <AppText variant="mono" tone="secondary">
+              {progress.answered}/{progress.total} checked
+              {progress.failed ? ` · ${progress.failed} failed` : ''}
+            </AppText>
+            <AppText variant="caption" tone="secondary">
+              {saving ? 'Saving…' : lastSavedAt ? `Saved ${formatClock(lastSavedAt)}` : 'Draft on phone'}
+            </AppText>
+          </View>
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${pct}%` }]} />
           </View>
-          <View style={styles.countRow}>
-            <Count label={t('checklist.passed')} value={progress.passed} tone="safe" />
-            <Count label={t('checklist.failed')} value={progress.failed} tone="highRisk" />
-            <Count label={t('checklist.na')} value={progress.na} tone="neutral" />
-            {lastSavedAt ? (
-              <AppText variant="caption" tone="secondary" style={styles.lastSaved}>
-                {t('checklist.lastSaved', { time: formatClock(lastSavedAt) })}
-              </AppText>
-            ) : null}
-          </View>
+
+          {/* section rail */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+            {sections.map(([name, items], index) => {
+              const done = items.filter((i) => i.response).length;
+              const failed = items.some((i) => i.response === 'not_ok');
+              const complete = done === items.length;
+              const selected = index === current;
+              const bar = failed
+                ? theme.color.status.highRisk.solid
+                : complete
+                  ? theme.color.brand
+                  : done
+                    ? theme.color.status.warning.solid
+                    : theme.color.border;
+              return (
+                <PressableScale
+                  key={name}
+                  onPress={() => goTo(index)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${name}, ${done} of ${items.length} answered${failed ? ', has failures' : ''}`}
+                  style={[styles.railTab, selected && styles.railTabActive]}
+                >
+                  <AppText variant="bodyStrong" numberOfLines={1} color={selected ? theme.color.textPrimary : theme.color.textSecondary}>
+                    {name}
+                  </AppText>
+                  <AppText variant="mono" tone="secondary">{done}/{items.length}</AppText>
+                  <View style={[styles.railBar, { backgroundColor: bar }]} />
+                </PressableScale>
+              );
+            })}
+          </ScrollView>
         </View>
 
-        {/* the checklist - the only scrolling region, bounded between header and footer */}
+        {/* ---------- one section at a time ---------- */}
         <ScrollView
+          ref={listRef}
           style={styles.list}
           contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          overScrollMode="always"
         >
-          {sections.map(([section, items]) => {
-            const answered = items.filter((item) => item.response).length;
-            return (
-              <View key={section} style={styles.itemGap}>
-                <AppText variant="heading">{section}</AppText>
-                <AppText variant="caption" tone="secondary">{answered}/{items.length} answered · {Math.round(100 * answered / items.length)}%</AppText>
-                {items.map((item, index) => (
-                  <View key={item.id} style={styles.itemGap}>
-                    <ChecklistItemCard item={item} index={index} onRespond={onRespond}
-                      onNotes={setNotes} onObservation={goToObservation} />
-                  </View>
-                ))}
-              </View>
-            );
-          })}
+          <AppText variant="label" tone="secondary">
+            SECTION {current + 1} OF {sections.length}
+          </AppText>
+          <AppText variant="heading" style={styles.sectionTitle}>{sectionName}</AppText>
+          {sectionItems.map((item, index) => (
+            <ChecklistItemCard
+              key={item.id}
+              item={item}
+              index={index}
+              onRespond={onRespond}
+              onNotes={setNotes}
+              onObservation={goToObservation}
+            />
+          ))}
         </ScrollView>
 
-        {/* footer - a real flex sibling (never overlays the list); its bottom
-            padding carries the Android gesture-bar inset so the buttons clear it */}
+        {/* ---------- footer ---------- */}
         <View style={[styles.footer, { paddingBottom: insets.bottom + theme.spacing[3] }]}>
-          <View style={styles.footerNoteRow}>
-            {progress.mandatoryRemaining > 0 ? (
-              <>
-                <Icon name="warning" size="xs" color={theme.color.status.warning.text} />
-                <AppText
-                  variant="caption"
-                  color={theme.color.status.warning.text}
-                  numberOfLines={1}
-                  style={styles.flex}
-                >
-                  {t('checklist.requiredRemaining', { n: progress.mandatoryRemaining })}
-                </AppText>
-              </>
-            ) : (
-              <>
-                <Icon name="pass" size="xs" color={theme.color.status.safe.text} />
-                <AppText
-                  variant="caption"
-                  color={theme.color.status.safe.text}
-                  numberOfLines={1}
-                  style={styles.flex}
-                >
-                  {t('checklist.allAnswered')}
-                </AppText>
-              </>
-            )}
-          </View>
+          {progress.mandatoryRemaining > 0 && isLast ? (
+            <AppText variant="caption" color={theme.color.status.warning.text} numberOfLines={1}>
+              {t('checklist.requiredRemaining', { n: progress.mandatoryRemaining })}
+            </AppText>
+          ) : null}
           <View style={styles.footerRow}>
-            <View style={styles.footerBtn}>
+            <View style={styles.footerSmall}>
               <AppButton
-                label={saving ? t('state.loading') : t('action.saveExit')}
+                label={current > 0 ? 'Back' : t('action.saveExit')}
                 variant="secondary"
                 size="lg"
-                icon="sync"
                 fullWidth
-                onPress={onSaveExit}
+                onPress={current > 0 ? () => goTo(current - 1) : onSaveExit}
                 disabled={saving || deleting}
               />
             </View>
             <View style={styles.footerBtn}>
               <AppButton
-                label={t('action.continue')}
+                label={isLast ? 'Review & submit' : `Next: ${sections[current + 1]?.[0] ?? ''}`}
                 size="lg"
                 icon="chevronRight"
                 fullWidth
-                onPress={onReview}
-                disabled={saving || deleting || progress.answered === 0}
+                onPress={isLast ? onReview : () => goTo(current + 1)}
+                disabled={saving || deleting || (isLast && progress.answered === 0)}
               />
             </View>
           </View>
@@ -334,29 +326,7 @@ export default function ChecklistScreen() {
   );
 }
 
-/* ------------------------------ subcomponents ------------------------- */
-
-function Count({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: number;
-  tone: 'safe' | 'highRisk' | 'neutral';
-}) {
-  const c = theme.color.status[tone];
-  return (
-    <View style={styles.count}>
-      <AppText variant="bodyStrong" color={c.text}>
-        {value}
-      </AppText>
-      <AppText variant="caption" tone="secondary">
-        {label}
-      </AppText>
-    </View>
-  );
-}
+/* ------------------------------ item ------------------------------ */
 
 const ChecklistItemCard = memo(function ChecklistItemCard({
   item,
@@ -371,22 +341,22 @@ const ChecklistItemCard = memo(function ChecklistItemCard({
   onNotes: (itemId: string, n: string) => void;
   onObservation: (itemId: string) => void;
 }) {
+  const [showNote, setShowNote] = useState(!!item.notes);
+  const status = item.response
+    ? theme.color.status[RESPONSES.find((r) => r.value === item.response)!.tone]
+    : null;
   return (
-    <AppCard style={styles.itemCard}>
-      <AppText variant="caption" tone="secondary">
-        {item.section.toUpperCase()} - {index + 1}
-        {item.isMandatory ? ' - REQUIRED' : ''}
-      </AppText>
-      <AppText variant="bodyStrong" style={styles.prompt}>
-        {item.prompt}
-      </AppText>
+    <View style={[styles.item, { borderLeftColor: status ? status.solid : theme.color.border }]}>
+      <View style={styles.itemHead}>
+        <AppText variant="mono" tone="secondary">{String(index + 1).padStart(2, '0')}</AppText>
+        {item.isMandatory ? <AppText variant="caption" tone="secondary">Required</AppText> : null}
+      </View>
+      <AppText variant="bodyStrong" style={styles.prompt}>{item.prompt}</AppText>
       {item.guidance ? (
-        <AppText variant="caption" tone="secondary" style={styles.guidance}>
-          {item.guidance}
-        </AppText>
+        <AppText variant="caption" tone="secondary">{item.guidance}</AppText>
       ) : null}
 
-      <View style={styles.responseRow}>
+      <View style={styles.responseRow} accessibilityRole="radiogroup">
         {RESPONSES.map((r) => {
           const selected = item.response === r.value;
           const c = theme.color.status[r.tone];
@@ -394,29 +364,18 @@ const ChecklistItemCard = memo(function ChecklistItemCard({
             <PressableScale
               key={r.value}
               onPress={() => onRespond(item.id, r.value)}
-              accessibilityRole="button"
+              accessibilityRole="radio"
               accessibilityLabel={r.label}
               accessibilityState={{ selected }}
               style={[
                 styles.responseBtn,
-                { borderWidth: selected ? 1.5 : 1 },
                 selected
-                  ? { backgroundColor: c.tint, borderColor: c.solid }
-                  : { backgroundColor: theme.color.surfaceRaised, borderColor: theme.color.border },
+                  ? { backgroundColor: c.solid, borderColor: c.solid }
+                  : { backgroundColor: theme.color.surface, borderColor: theme.color.border },
               ]}
             >
-              <Icon
-                name={r.icon}
-                size="sm"
-                color={selected ? c.text : theme.color.textSecondary}
-                strokeWidth={selected ? 2.4 : 2}
-              />
-              <AppText
-                variant="bodyStrong"
-                numberOfLines={1}
-                color={selected ? c.text : theme.color.textSecondary}
-                style={styles.responseLabel}
-              >
+              <Icon name={r.icon} size="sm" color={selected ? theme.color.textInverse : c.text} strokeWidth={2.4} />
+              <AppText variant="bodyStrong" color={selected ? theme.color.textInverse : theme.color.textPrimary}>
                 {r.label}
               </AppText>
             </PressableScale>
@@ -424,119 +383,124 @@ const ChecklistItemCard = memo(function ChecklistItemCard({
         })}
       </View>
 
-      <TextInput
-        value={item.notes}
-        onChangeText={(n) => onNotes(item.id, n)}
-        placeholder="Add a note (optional)"
-        placeholderTextColor={theme.color.textSecondary}
-        multiline
-        style={styles.notesInput}
-        accessibilityLabel={`Note for ${item.prompt}`}
-      />
-
       {item.response === 'not_ok' ? (
-        item.observationId ? (
-          <PressableScale
-            onPress={() => onObservation(item.id)}
-            accessibilityRole="button"
-            accessibilityLabel="Edit observation"
-            style={styles.obsLinked}
-          >
-            <StatusBadge label="Observation added" tone="highRisk" />
-            <AppText variant="caption" color={theme.color.accent}>
-              Edit
-            </AppText>
-          </PressableScale>
-        ) : (
-          <AppButton
-            label="Add observation"
-            variant="secondary"
-            icon="add"
-            onPress={() => onObservation(item.id)}
-            style={styles.obsBtn}
+        <PressableScale
+          onPress={() => onObservation(item.id)}
+          accessibilityRole="button"
+          style={[styles.finding, item.observationId ? styles.findingDone : null]}
+        >
+          <Icon
+            name={item.observationId ? 'completed' : 'camera'}
+            size="sm"
+            color={item.observationId ? theme.color.status.safe.text : theme.color.status.highRisk.text}
           />
-        )
+          <AppText variant="bodyStrong" style={styles.flex}
+            color={item.observationId ? theme.color.textPrimary : theme.color.status.highRisk.text}>
+            {item.observationId ? 'Finding recorded · edit' : 'Record finding with photo'}
+          </AppText>
+          <Icon name="chevronRight" size="sm" color={theme.color.textSecondary} />
+        </PressableScale>
       ) : null}
-    </AppCard>
+
+      {showNote ? (
+        <TextInput
+          value={item.notes}
+          onChangeText={(n) => onNotes(item.id, n)}
+          placeholder="Note (optional)"
+          placeholderTextColor={theme.color.textSecondary}
+          multiline
+          style={styles.notesInput}
+          accessibilityLabel={`Note for ${item.prompt}`}
+        />
+      ) : (
+        <PressableScale onPress={() => setShowNote(true)} accessibilityRole="button" style={styles.addNote}>
+          <AppText variant="caption" color={theme.color.brand}>+ Add note</AppText>
+        </PressableScale>
+      )}
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.color.background },
   flex: { flex: 1 },
+  statePad: { padding: theme.spacing[5], gap: theme.spacing[3] },
 
   header: {
     paddingHorizontal: theme.spacing[5],
     paddingTop: theme.spacing[2],
-    paddingBottom: theme.spacing[3],
     borderBottomWidth: 1,
     borderBottomColor: theme.color.hairline,
     gap: theme.spacing[2],
+    backgroundColor: theme.color.background,
   },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: theme.color.surfaceRaised,
-    overflow: 'hidden',
-  },
-  progressFill: { height: 6, borderRadius: 3, backgroundColor: theme.color.accent },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[1] },
-  headerBadges: { alignItems: 'flex-end', gap: theme.spacing[1] },
-  countRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.spacing[4] },
-  count: { flexDirection: 'row', alignItems: 'baseline', gap: theme.spacing[1] },
-  lastSaved: { marginLeft: 'auto' },
+  overallRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  progressTrack: { height: 4, borderRadius: 2, backgroundColor: theme.color.surfaceRaised, overflow: 'hidden' },
+  progressFill: { height: 4, backgroundColor: theme.color.brand },
 
-  statePad: { flex: 1, padding: theme.spacing[5], gap: theme.spacing[3] },
+  rail: { gap: theme.spacing[1], paddingTop: theme.spacing[1] },
+  railTab: { minWidth: 96, maxWidth: 180, paddingHorizontal: theme.spacing[3], paddingTop: theme.spacing[2], paddingBottom: theme.spacing[2] + 4, gap: 2 },
+  railTabActive: { backgroundColor: theme.color.surfaceRaised, borderTopLeftRadius: theme.radius.md, borderTopRightRadius: theme.radius.md },
+  railBar: { position: 'absolute', left: theme.spacing[3], right: theme.spacing[3], bottom: 0, height: 3, borderRadius: 2 },
 
   list: { flex: 1 },
-  listContent: { padding: theme.spacing[5], paddingBottom: theme.spacing[4] },
-  itemGap: { marginTop: theme.spacing[3] },
+  listContent: { padding: theme.spacing[5], gap: theme.spacing[3], paddingBottom: theme.spacing[8] },
+  sectionTitle: { marginBottom: theme.spacing[1] },
 
-  itemCard: { gap: theme.spacing[2] },
-  prompt: { lineHeight: 22 },
-  guidance: { lineHeight: 18 },
-  responseRow: { flexDirection: 'row', gap: theme.spacing[2], marginTop: theme.spacing[2] },
+  item: {
+    gap: theme.spacing[2],
+    padding: theme.spacing[4],
+    backgroundColor: theme.color.surface,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.color.border,
+    borderLeftWidth: 4,
+  },
+  itemHead: { flexDirection: 'row', justifyContent: 'space-between' },
+  prompt: { lineHeight: 23 },
+  responseRow: { flexDirection: 'row', gap: theme.spacing[2], marginTop: theme.spacing[1] },
   responseBtn: {
     flex: 1,
-    minHeight: theme.control.lg,
+    minHeight: 52,
+    borderWidth: 1.5,
     borderRadius: theme.radius.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: theme.spacing[2],
-    paddingHorizontal: theme.spacing[2],
+    gap: theme.spacing[1],
   },
-  responseLabel: { fontWeight: '600' },
-  notesInput: {
-    minHeight: 44,
-    maxHeight: 110,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: theme.color.border,
-    backgroundColor: theme.color.surfaceRaised,
-    color: theme.color.textPrimary,
-    paddingHorizontal: theme.spacing[3],
-    paddingTop: theme.spacing[2],
-    fontSize: theme.fontSize.sm,
-    marginTop: theme.spacing[2],
-  },
-  obsBtn: { alignSelf: 'flex-start', marginTop: theme.spacing[2] },
-  obsLinked: {
+  finding: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: theme.spacing[2],
+    gap: theme.spacing[2],
+    minHeight: 48,
+    paddingHorizontal: theme.spacing[3],
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.color.status.highRisk.tint,
   },
+  findingDone: { backgroundColor: theme.color.surfaceRaised },
+  notesInput: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderColor: theme.color.border,
+    borderRadius: theme.radius.md,
+    padding: theme.spacing[3],
+    color: theme.color.textPrimary,
+    fontSize: theme.fontSize.md,
+    textAlignVertical: 'top',
+  },
+  addNote: { minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start' },
 
   footer: {
     paddingHorizontal: theme.spacing[5],
     paddingTop: theme.spacing[3],
     borderTopWidth: 1,
     borderTopColor: theme.color.hairline,
-    backgroundColor: theme.color.surface,
-    gap: theme.spacing[3],
+    backgroundColor: theme.color.background,
+    gap: theme.spacing[2],
   },
-  footerNoteRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2] },
   footerRow: { flexDirection: 'row', gap: theme.spacing[3] },
-  footerBtn: { flex: 1 },
+  footerSmall: { flex: 2 },
+  footerBtn: { flex: 3 },
 });

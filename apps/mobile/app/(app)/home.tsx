@@ -1,33 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import Svg, { Path } from 'react-native-svg';
 import type { CorrectiveActionPriority } from '@coalguard/types';
 import { AppText } from '@/components/ui';
-import { Icon } from '@/components/Icon';
+import { Icon, type IconName } from '@/components/Icon';
 import { useFieldUser } from '@/hooks/useFieldUser';
 import { useConnectivity } from '@/lib/connectivity';
-import { useI18n } from '@/lib/i18n';
-import { theme, type StatusTone } from '@/lib/theme';
+import { theme } from '@/lib/theme';
 import { useSync } from '@/features/inspection/SyncProvider';
 import { listInspectionsOffline, loadDraftOffline } from '@/features/inspection/offlineRepo';
 import type { InspectionListRow } from '@/features/inspection/repository';
 import { listCorrectiveActions, type CorrectiveActionRow } from '@/features/corrective-actions/repository';
 
 const c = theme.color;
-const priority: Record<CorrectiveActionPriority, StatusTone> = {
-  low: 'safe', medium: 'warning', high: 'critical', critical: 'critical',
+const RULE: Record<CorrectiveActionPriority, string> = {
+  low: c.status.safe.solid,
+  medium: c.status.warning.solid,
+  high: c.status.highRisk.solid,
+  critical: c.status.critical.solid,
 };
+
+function dueLabel(due: string | null): { text: string; late: boolean } {
+  if (!due) return { text: 'No due date', late: false };
+  const today = new Date(new Date().toDateString()).getTime();
+  const d = new Date(`${due}T00:00:00`).getTime();
+  const days = Math.round((d - today) / 864e5);
+  if (days < 0) return { text: `Overdue ${-days}d`, late: true };
+  if (days === 0) return { text: 'Due today', late: true };
+  if (days === 1) return { text: 'Due tomorrow', late: false };
+  return { text: `Due in ${days}d`, late: false };
+}
+
+function shiftOf(date: Date) {
+  const h = date.getHours();
+  return h >= 6 && h < 14 ? 'Shift A' : h >= 14 && h < 22 ? 'Shift B' : 'Shift C';
+}
 
 export default function HomeScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
-  const { t } = useI18n();
-  const { top } = useSafeAreaInsets();
-  const { userId, mine, refetch, loading, role } = useFieldUser();
+  const { top, bottom } = useSafeAreaInsets();
+  const { userId, mine, refetch, loading, role, displayName, roleLabel } = useFieldUser();
   const { online, resolved } = useConnectivity();
   const { state, summary, authExpired, syncNow, retryFailed } = useSync();
   const [revision, setRevision] = useState(0);
@@ -37,184 +53,335 @@ export default function HomeScreen() {
     actions?: CorrectiveActionRow[];
     actionError?: boolean;
   }>();
+  const isInspector = role === 'FIELD_INSPECTOR';
 
   useEffect(() => {
     if (!userId || !isFocused) return;
     let active = true;
-    if (role === 'FIELD_INSPECTOR') void listInspectionsOffline({ localOnly: resolved && !online, inspectorId: userId }).then(async (rows) => {
-      const draft = rows.find((row) => row.status === 'in_progress');
-      if (active) setSnapshot((prev) => ({
-        ...(prev?.userId === userId ? prev : { userId }),
-        draft,
-      }));
-      if (active && online && draft && draft.itemCount === undefined) {
-        const detail = await loadDraftOffline(draft.id).catch(() => null);
-        if (active && detail?.inspectorId === userId) setSnapshot((prev) => ({
-          ...(prev?.userId === userId ? prev : { userId }),
-          draft: { ...draft, itemCount: detail.items.length, answered: detail.items.filter((item) => item.response).length },
-        }));
-      }
-    }).catch(() => {
-      if (active) setSnapshot((prev) => ({
-        ...(prev?.userId === userId ? prev : { userId }), draft: undefined,
-      }));
-    });
+    const patch = (next: Partial<NonNullable<typeof snapshot>>) =>
+      active && setSnapshot((prev) => ({ ...(prev?.userId === userId ? prev : { userId }), ...next }));
 
-    if (online) {
-      void listCorrectiveActions({ assignedToMe: userId }).then((rows) => {
-        if (active) setSnapshot((prev) => ({
-          ...(prev?.userId === userId ? prev : { userId }),
-          actions: rows.filter((row) => row.status !== 'verified' && row.status !== 'closed').slice(0, 2),
-          actionError: false,
-        }));
-      }).catch(() => {
-        if (active) setSnapshot((prev) => ({
-          ...(prev?.userId === userId ? prev : { userId }), actionError: true,
-        }));
-      });
+    if (isInspector) {
+      void listInspectionsOffline({ localOnly: resolved && !online, inspectorId: userId })
+        .then(async (rows) => {
+          const draft = rows.find((row) => row.status === 'in_progress');
+          patch({ draft });
+          if (online && draft && draft.itemCount === undefined) {
+            const detail = await loadDraftOffline(draft.id).catch(() => null);
+            if (detail?.inspectorId === userId) {
+              patch({ draft: { ...draft, itemCount: detail.items.length, answered: detail.items.filter((i) => i.response).length } });
+            }
+          }
+        })
+        .catch(() => patch({ draft: undefined }));
     }
-    return () => { active = false; };
-  }, [isFocused, online, resolved, revision, role, userId]);
+    if (online) {
+      void listCorrectiveActions({ assignedToMe: userId })
+        .then((rows) => patch({ actions: rows.filter((r) => r.status !== 'verified' && r.status !== 'closed'), actionError: false }))
+        .catch(() => patch({ actionError: true }));
+    }
+    return () => {
+      active = false;
+    };
+  }, [isFocused, isInspector, online, resolved, revision, userId]);
 
   const current = userId && snapshot?.userId === userId ? snapshot : undefined;
   const draft = current?.draft;
-  const actions = current?.actions;
+  const actions = useMemo(
+    () =>
+      [...(current?.actions ?? [])].sort((a, b) => {
+        const rank = { critical: 0, high: 1, medium: 2, low: 3 } as const;
+        return rank[a.priority] - rank[b.priority] || (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9');
+      }),
+    [current?.actions],
+  );
   const total = draft?.itemCount ?? 0;
   const answered = Math.min(draft?.answered ?? 0, total);
-  const segments = Math.min(total, 16);
   const offline = resolved && !online;
-  const showSync = offline || state !== 'idle' || authExpired;
-  const syncTitle = authExpired ? 'Sign in to sync' : offline ? 'Offline mode' :
-    state === 'failed' ? 'Sync needs attention' : state === 'syncing' ? 'Syncing' : 'Sync pending';
-  const syncTone = state === 'failed' ? c.status.critical : c.status.warning;
+  const now = new Date();
+  const dateLine = `${now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · ${shiftOf(now)}`;
+
+  const syncText = authExpired
+    ? 'Sign in again to sync'
+    : offline
+      ? `Offline · ${summary.total} saved on phone`
+      : state === 'failed'
+        ? `${summary.failed} failed to sync · tap to retry`
+        : state === 'syncing'
+          ? 'Syncing…'
+          : summary.total > 0
+            ? `${summary.total} waiting to sync`
+            : null;
+
+  const primary = isInspector
+    ? draft
+      ? { label: 'Resume inspection', icon: 'inspection' as IconName, go: () => router.push(`/inspection/${draft.id}/checklist`) }
+      : { label: 'Start inspection', icon: 'add' as IconName, go: () => router.push('/inspection/templates') }
+    : actions[0]
+      ? { label: 'Open next task', icon: 'tasks' as IconName, go: () => router.push(`/corrective-actions/${actions[0]!.id}`) }
+      : { label: 'Report a hazard', icon: 'camera' as IconName, go: () => router.push('/observation/quick') };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.scrollContent}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { refetch(); setRevision((value) => value + 1); }} />}>
+    <View style={styles.screen}>
       {isFocused ? <StatusBar style="light" /> : null}
-      <View style={[styles.masthead, { paddingTop: top + 16 }]}>
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Svg width="100%" height="100%" viewBox="0 0 420 116" preserveAspectRatio="xMidYMid slice">
-            {Array.from({ length: 9 }, (_, i) => (
-              <Path key={i} d={`M -32 ${24 + i * 12} C 67 ${146 + i * 7}, 121 ${-54 + i * 14}, 222 ${11 + i * 11} S 355 ${121 + i * 9}, 452 ${6 + i * 11}`}
-                stroke={i % 3 === 0 ? '#9ba876' : '#5f936c'} strokeOpacity={0.55} strokeWidth={0.7} fill="none" />
-            ))}
-          </Svg>
-        </View>
-        <AppText variant="title" color={c.textInverse} style={styles.wordmark}>MineX Field</AppText>
-        <View style={styles.mine}>
-          <Icon name="mine" size="sm" color={c.textInverse} />
-          <AppText variant="caption" color={c.textInverse} numberOfLines={2} style={styles.mineLabel}>{mine.mineName}</AppText>
-        </View>
-      </View>
-
-      <View style={styles.content}>
-        {showSync ? (
-          <Pressable disabled={offline || state === 'syncing' || authExpired}
-            onPress={() => { void (state === 'failed' ? retryFailed() : syncNow()); }}
-            accessibilityRole="button" style={[styles.sync, { backgroundColor: syncTone.tint, borderColor: syncTone.solid }]}>
-            <View style={styles.syncIcon}><Icon name={offline ? 'offline' : 'sync'} size="lg" color={syncTone.text} /></View>
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 96 + bottom }}
+        refreshControl={
+          <RefreshControl refreshing={loading} onRefresh={() => { refetch(); setRevision((v) => v + 1); }} tintColor={c.heroText} />
+        }
+      >
+        {/* ---------- command header ---------- */}
+        <View style={[styles.hero, { paddingTop: top + 14 }]}>
+          <View style={styles.stripe}>
+            <View style={[styles.stripePart, { backgroundColor: c.tricolor.saffron }]} />
+            <View style={[styles.stripePart, { backgroundColor: c.tricolor.white }]} />
+            <View style={[styles.stripePart, { backgroundColor: c.tricolor.green }]} />
+          </View>
+          <View style={styles.heroTop}>
             <View style={styles.flex}>
-              <AppText variant="subheading">{syncTitle}</AppText>
-              <AppText variant="caption">
-                {summary.failed > 0 ? `${summary.failed} failed · Tap to retry` :
-                  `${summary.total} ${summary.total === 1 ? 'record' : 'records'} queued`}
+              <AppText variant="label" color={c.accentBright} numberOfLines={1}>
+                {mine.mineCode ? `${mine.mineCode} · ` : ''}{mine.mineName}
               </AppText>
+              <AppText variant="caption" color={c.heroTextMuted}>{dateLine}</AppText>
             </View>
-          </Pressable>
-        ) : null}
-
-        {role === 'FIELD_INSPECTOR' ? <>
-        <AppText accessibilityRole="header" style={styles.heading}>{t('tab.inspections')}</AppText>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/inspection/templates')} style={({ pressed }) => [styles.button, styles.primary, pressed && styles.pressed]}>
-          <Icon name="inspection" size="lg" color={c.textInverse} />
-          <AppText variant="subheading" color={c.textInverse}>{t('action.startInspection')}</AppText>
-        </Pressable>
-        </> : null}
-        <Pressable accessibilityRole="button" onPress={() => router.push('/observation/quick')} style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
-          <Icon name="camera" size="lg" color={c.brand} />
-          <AppText variant="subheading" color={c.brand}>{t('obs.quick')}</AppText>
-        </Pressable>
-
-        {role === 'FIELD_INSPECTOR' && draft ? (
-          <View style={styles.draft}>
-            <View style={styles.row}>
-              <View style={styles.rowIcon}><Icon name="inspection" size="lg" color={c.brand} /></View>
-              <View style={styles.flex}>
-                <AppText variant="subheading">{draft.templateName ?? draft.title}</AppText>
-                {total > 0 ? (
-                  <>
-                    <AppText variant="caption" tone="secondary">{answered} of {total} checks</AppText>
-                    <View style={styles.segments} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: answered }}>
-                      {Array.from({ length: segments }, (_, i) => (
-                        <View key={i} style={[styles.segment, i < Math.round(answered / total * segments) && styles.segmentFilled]} />
-                      ))}
-                    </View>
-                  </>
-                ) : null}
-              </View>
-            </View>
-            <Pressable accessibilityRole="button" onPress={() => router.push(`/inspection/${draft.id}/checklist`)} style={({ pressed }) => [styles.resume, pressed && styles.pressed]}>
-              <AppText variant="bodyStrong" color={c.brand}>Resume inspection</AppText>
-              <Icon name="chevronRight" color={c.brand} />
+            <Pressable
+              onPress={() => router.push('/alerts')}
+              accessibilityRole="button"
+              accessibilityLabel="Alerts"
+              hitSlop={8}
+              style={styles.bell}
+            >
+              <Icon name="alerts" size="md" color={c.heroText} />
             </Pressable>
           </View>
-        ) : null}
+          <AppText style={styles.name} color={c.heroText} numberOfLines={1}>{displayName}</AppText>
+          <AppText variant="caption" color={c.heroTextMuted}>{roleLabel}</AppText>
 
-        <AppText accessibilityRole="header" style={styles.heading}>Assigned actions</AppText>
-        {actions?.length ? actions.map((action) => {
-          const tone = c.status[priority[action.priority]];
-          return (
-            <Pressable accessibilityRole="button" key={action.id} onPress={() => router.push(`/corrective-actions/${action.id}`)} style={({ pressed }) => [styles.row, styles.action, pressed && styles.pressed]}>
-              <View style={styles.rowIcon}><Icon name={action.priority === 'critical' || action.priority === 'high' ? 'scope' : 'equipment'} size="lg" color={tone.text} /></View>
-              <View style={styles.flex}>
-                <AppText variant="bodyStrong">{action.title}</AppText>
-                <View style={styles.metadata}>
-                  <AppText variant="caption" color={tone.text} style={[styles.priority, { backgroundColor: tone.tint }]}>{action.priority} priority</AppText>
-                  {action.mineName ? <AppText variant="caption" tone="secondary">{action.mineName}</AppText> : null}
-                </View>
-              </View>
-              <Icon name="chevronRight" color={c.textSecondary} />
-            </Pressable>
-          );
-        }) : <AppText variant="caption" tone="secondary" accessibilityLiveRegion="polite">{offline ? 'Connect to load assigned actions.' : current?.actionError ? 'Could not load actions. Pull down to retry.' : actions ? 'No open actions assigned to you.' : 'Loading assigned actions…'}</AppText>}
-
-        <View style={styles.utility}>
-          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/incident/report', params: { urgent: '1' } })} style={styles.utilityLink}><AppText variant="bodyStrong" color={c.status.critical.text}>Urgent report</AppText></Pressable>
-          {(role === 'FIELD_INSPECTOR' || role === 'WORKER') ? <Pressable accessibilityRole="button" onPress={() => router.push('/field-services')} style={styles.utilityLink}><AppText variant="caption" color={c.brand}>My attendance & complaints</AppText></Pressable> : null}
-          <Pressable accessibilityRole="button" onPress={() => router.push('/incident')} style={styles.utilityLink}><AppText variant="caption" color={c.brand}>{t('action.reportIncident')}</AppText></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/alerts')} style={styles.utilityLink}><AppText variant="caption" color={c.brand}>{t('tab.alerts')}</AppText></Pressable>
+          <View style={styles.readout} accessibilityRole="summary">
+            {isInspector ? (
+              <Readout value={draft ? '1' : '0'} label="In progress" />
+            ) : null}
+            <Readout value={current?.actions ? String(actions.length) : '–'} label="Open tasks" alert={actions.some((a) => dueLabel(a.dueDate).late)} />
+            <Readout value={String(actions.filter((a) => a.priority === 'critical' || a.priority === 'high').length)} label="High risk" />
+            <Readout value={offline ? 'Off' : String(summary.total)} label={offline ? 'Network' : 'To sync'} last />
+          </View>
         </View>
+
+        <View style={styles.body}>
+          {syncText ? (
+            <Pressable
+              disabled={offline || state === 'syncing' || authExpired}
+              onPress={() => void (state === 'failed' ? retryFailed() : syncNow())}
+              accessibilityRole="button"
+              style={[styles.syncLine, state === 'failed' && { borderColor: c.status.critical.solid }]}
+            >
+              <Icon name={offline ? 'offline' : 'sync'} size="sm" color={state === 'failed' ? c.status.critical.text : c.status.warning.text} />
+              <AppText variant="caption" style={styles.flex}>{syncText}</AppText>
+            </Pressable>
+          ) : null}
+
+          {/* ---------- now ---------- */}
+          {isInspector ? (
+            <Section title="Now">
+              {draft ? (
+                <Pressable
+                  onPress={() => router.push(`/inspection/${draft.id}/checklist`)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.nowCard, pressed && styles.pressed]}
+                >
+                  <View style={styles.rowBetween}>
+                    <AppText variant="subheading" style={styles.flex} numberOfLines={2}>{draft.templateName ?? draft.title}</AppText>
+                    <AppText variant="mono" tone="secondary">{total ? `${answered}/${total}` : ''}</AppText>
+                  </View>
+                  {total ? (
+                    <View style={styles.track} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: answered }}>
+                      <View style={[styles.fill, { width: `${Math.round((answered / total) * 100)}%` }]} />
+                    </View>
+                  ) : null}
+                  <AppText variant="caption" tone="secondary">Draft saved on this phone · tap to continue</AppText>
+                </Pressable>
+              ) : (
+                <AppText variant="body" tone="secondary">No inspection running. Start one below when you reach the site.</AppText>
+              )}
+            </Section>
+          ) : null}
+
+          {/* ---------- task queue ---------- */}
+          <Section
+            title="Your tasks"
+            action={actions.length > 4 ? { label: `All ${actions.length}`, onPress: () => router.push('/actions') } : undefined}
+          >
+            {actions.length ? (
+              actions.slice(0, 4).map((a, i) => {
+                const due = dueLabel(a.dueDate);
+                return (
+                  <Pressable
+                    key={a.id}
+                    onPress={() => router.push(`/corrective-actions/${a.id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${a.title}, ${a.priority} priority, ${due.text}`}
+                    style={({ pressed }) => [styles.task, i > 0 && styles.taskDivider, pressed && styles.pressed]}
+                  >
+                    <View style={[styles.rule, { backgroundColor: RULE[a.priority] }]} />
+                    <View style={styles.flex}>
+                      <AppText variant="bodyStrong" numberOfLines={2}>{a.title}</AppText>
+                      <AppText variant="caption" color={due.late ? c.status.critical.text : c.textSecondary}>
+                        {a.priority.charAt(0).toUpperCase() + a.priority.slice(1)} · {due.text}
+                        {a.status === 'submitted' ? ' · awaiting review' : a.status === 'rejected' ? ' · rework needed' : ''}
+                      </AppText>
+                    </View>
+                    <Icon name="chevronRight" size="sm" color={c.textSecondary} />
+                  </Pressable>
+                );
+              })
+            ) : (
+              <AppText variant="body" tone="secondary" accessibilityLiveRegion="polite">
+                {offline
+                  ? 'Connect to load your tasks.'
+                  : current?.actionError
+                    ? 'Could not load tasks. Pull down to retry.'
+                    : current?.actions
+                      ? 'Nothing assigned to you right now.'
+                      : 'Loading tasks…'}
+              </AppText>
+            )}
+          </Section>
+
+          {/* ---------- field tools ---------- */}
+          <Section title="Field tools">
+            <Tool icon="camera" label="Report a hazard" hint="Photo + location in one step" onPress={() => router.push('/observation/quick')} />
+            <Tool icon="warning" label="Urgent report" hint="Alerts the mine manager now" danger onPress={() => router.push({ pathname: '/incident/report', params: { urgent: '1' } })} />
+            <Tool icon="clock" label="Attendance & complaints" onPress={() => router.push('/field-services')} last />
+          </Section>
+        </View>
+      </ScrollView>
+
+      {/* ---------- thumb-zone primary action ---------- */}
+      <View style={[styles.dock, { paddingBottom: bottom + 10 }]}>
+        <Pressable
+          onPress={primary.go}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
+        >
+          <Icon name={primary.icon} size="md" color={c.textInverse} />
+          <AppText variant="subheading" color={c.textInverse}>{primary.label}</AppText>
+        </Pressable>
       </View>
-    </ScrollView>
+    </View>
+  );
+}
+
+function Readout({ value, label, alert, last }: { value: string; label: string; alert?: boolean; last?: boolean }) {
+  return (
+    <View style={[styles.readoutCell, !last && styles.readoutDivider]}>
+      <AppText style={styles.readoutValue} color={alert ? c.tricolor.saffron : c.heroText}>{value}</AppText>
+      <AppText variant="caption" color={c.heroTextMuted} numberOfLines={1}>{label}</AppText>
+    </View>
+  );
+}
+
+function Section({ title, action, children }: { title: string; action?: { label: string; onPress: () => void }; children: React.ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <View style={styles.rowBetween}>
+        <AppText variant="label" tone="secondary" accessibilityRole="header">{title.toUpperCase()}</AppText>
+        {action ? (
+          <Pressable onPress={action.onPress} accessibilityRole="button" hitSlop={10}>
+            <AppText variant="caption" color={c.brand}>{action.label}</AppText>
+          </Pressable>
+        ) : null}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+function Tool({ icon, label, hint, danger, last, onPress }: { icon: IconName; label: string; hint?: string; danger?: boolean; last?: boolean; onPress: () => void }) {
+  const color = danger ? c.status.critical.text : c.textPrimary;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.tool, !last && styles.taskDivider, pressed && styles.pressed]}>
+      <Icon name={icon} size="md" color={danger ? c.status.critical.text : c.brand} />
+      <View style={styles.flex}>
+        <AppText variant="bodyStrong" color={color}>{label}</AppText>
+        {hint ? <AppText variant="caption" tone="secondary">{hint}</AppText> : null}
+      </View>
+      <Icon name="chevronRight" size="sm" color={c.textSecondary} />
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: c.background },
-  scrollContent: { flexGrow: 1 },
-  masthead: { backgroundColor: c.hero, minHeight: 96, overflow: 'hidden', paddingHorizontal: 16, paddingBottom: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 },
-  wordmark: { letterSpacing: -0.8, flexShrink: 0 },
-  mine: { flexDirection: 'row', alignItems: 'center', gap: 7, borderColor: '#b8c7b2', borderWidth: 1, borderRadius: 7, padding: 8, maxWidth: '100%', flexShrink: 1 },
-  mineLabel: { flexShrink: 1, fontWeight: '700' },
-  content: { paddingHorizontal: 14, paddingTop: 15, paddingBottom: 20, gap: 13, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  sync: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
-  syncIcon: { paddingRight: 10, borderRightWidth: 1, borderRightColor: c.status.warning.solid },
   flex: { flex: 1, minWidth: 0 },
-  heading: { fontSize: 26, fontWeight: '800', letterSpacing: -0.7, marginTop: 5 },
-  button: { minHeight: 50, borderRadius: 10, borderWidth: 1, borderColor: c.brand, paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', gap: 11, justifyContent: 'center', alignItems: 'center' },
-  primary: { backgroundColor: c.brand, minHeight: 55 },
-  pressed: { opacity: 0.72 },
-  draft: { borderWidth: 1, borderColor: c.borderStrong, borderRadius: 10, marginTop: 6, paddingHorizontal: 13 },
-  row: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12 },
-  rowIcon: { width: 45, minHeight: 43, justifyContent: 'center', borderRightWidth: 1, borderRightColor: c.border, flexShrink: 0 },
-  segments: { flexDirection: 'row', gap: 3, marginTop: 10 },
-  segment: { flex: 1, height: 12, borderRadius: 3, backgroundColor: c.border },
-  segmentFilled: { backgroundColor: c.brand },
-  resume: { flexDirection: 'row', minHeight: 48, gap: 8, justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: c.border },
-  action: { borderBottomWidth: 1, borderBottomColor: c.border },
-  metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 5 },
-  priority: { textTransform: 'capitalize', paddingHorizontal: 7, paddingVertical: 1, borderRadius: 7, fontWeight: '600' },
-  utility: { flexDirection: 'row', flexWrap: 'wrap', gap: 20 },
-  utilityLink: { minHeight: 44, justifyContent: 'center' },
+  pressed: { opacity: 0.7 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+
+  hero: { backgroundColor: c.hero, paddingHorizontal: 20, paddingBottom: 18 },
+  stripe: { position: 'absolute', top: 0, left: 0, right: 0, height: 3, flexDirection: 'row' },
+  stripePart: { flex: 1 },
+  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  bell: { width: 44, height: 44, marginTop: -8, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
+  name: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6, marginTop: 18 },
+
+  readout: {
+    flexDirection: 'row',
+    marginTop: 18,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: c.heroBorder,
+    paddingTop: 12,
+  },
+  readoutCell: { flex: 1, paddingRight: 8 },
+  readoutDivider: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: c.heroBorder, marginRight: 12 },
+  readoutValue: { fontSize: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
+
+  body: { paddingHorizontal: 20, paddingTop: 16, gap: 22, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  syncLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: c.status.warning.solid,
+    borderRadius: theme.radius.md,
+    backgroundColor: c.surface,
+  },
+  section: { gap: 10 },
+
+  nowCard: {
+    gap: 10,
+    padding: 16,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: c.borderStrong,
+    backgroundColor: c.surface,
+  },
+  track: { height: 6, borderRadius: 3, backgroundColor: c.border, overflow: 'hidden' },
+  fill: { height: 6, backgroundColor: c.brand },
+
+  task: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 10 },
+  taskDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border },
+  rule: { width: 4, alignSelf: 'stretch', borderRadius: 2 },
+  tool: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingVertical: 8 },
+
+  dock: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    backgroundColor: c.background,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: c.border,
+  },
+  primary: {
+    minHeight: 56,
+    borderRadius: theme.radius.md,
+    backgroundColor: c.brand,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
 });
