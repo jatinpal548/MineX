@@ -17,7 +17,7 @@ Both apps use one hosted Supabase project, which provides the Postgres database,
 | Database migrations | `supabase/migrations` 0001–0021 (all applied to the final project) |
 | Demo data | `supabase/seed/seed.sql` (reference data) and `supabase/seed/final/demo.sql` (demo records) |
 | One-command database setup | `node scripts/final-db-setup.mjs --apply` |
-| Legacy web app (Next.js) | `apps/web`, kept unchanged |
+| Legacy web app (Next.js) | Removed from the project; preserved in git tag `legacy-20261214-224142` and in `E:\MineX_Backups\` |
 | Backups | `E:\MineX_Backups\` (legacy code backup, live data export from 15 Dec 2026) |
 
 ## Demo logins
@@ -47,7 +47,7 @@ npm run command:start
 - **Phone:** the APK calls the AI API at `http://192.168.0.3:8788`, this PC's Wi-Fi address. If that address changes, see Troubleshooting.
 - **Stop:** press `Ctrl+C` in that window.
 
-For development with hot reload, use `npm run command` and open http://localhost:5173.
+For development with hot reload, use `npm run web` (same as `npm run command`) and open http://localhost:5173.
 
 **Install the APK:** copy `app-release.apk` to the phone, open it and allow "install unknown apps". The app is called **MineX**.
 

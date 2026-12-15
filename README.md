@@ -1,5 +1,7 @@
 # MineX
 
+> **Current version (Dec 2026):** the web app is `apps/command` (Vite + React 19 + Hono API) and the Android app is `apps/mobile`. Start with [`FINAL_SUBMISSION.md`](FINAL_SUBMISSION.md). Sections below that describe `apps/web` refer to the earlier Next.js version, which was removed; it is kept in git tag `legacy-20261214-224142`.
+
 **Field-to-boardroom compliance intelligence.**
 
 MineX is an AI-enabled smart governance and compliance monitoring platform for Indian coal mining

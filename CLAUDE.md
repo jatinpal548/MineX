@@ -4,7 +4,7 @@ Resume from `docs/rebuild/STATUS.md` (current state, blockers, next steps). Do n
 
 ## Repository
 
-- **Web:** `apps/command` is the new web app (v2: Vite, React 19, TanStack Router/Query, Hono API). `apps/web` is the legacy Next.js app; keep it runnable and do not modify it.
+- **Web:** `apps/command` is the new web app (v2: Vite, React 19, TanStack Router/Query, Hono API). The legacy Next.js app (`apps/web`) was removed on 15 Dec 2026 at the owner's request; it is preserved in tag `legacy-20261214-224142` and `E:\MineX_Backups\MineX_Legacy_20261214-224142`.
 - **Mobile:** `apps/mobile` is MineX Field (Expo). Do not rebuild it until the web app is fully verified and the owner starts the mobile phase.
 - **Database:** `supabase/migrations` (0001–0021). Each rebuild migration has a rollback in `supabase/rollback/`.
 - **Working branch:** `rebuild/web-v2`. Legacy recovery point: tag `legacy-20261214-224142`.
