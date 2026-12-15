@@ -16,6 +16,7 @@ const MAX_MS = 60_000;
 export function useDictation(onText: (text: string) => void) {
   const [state, setState] = useState<State>('idle');
   const [message, setMessage] = useState('');
+  const [seconds, setSeconds] = useState(0);
   const live = useRef(true);
   const recording = useRef(false);
   const latest = useRef(onText);
@@ -58,8 +59,13 @@ export function useDictation(onText: (text: string) => void) {
 
   useEffect(() => {
     if (state !== 'recording') return;
+    setSeconds(0);
+    const tick = setInterval(() => setSeconds((s) => s + 1), 1000);
     const timer = setTimeout(() => void finish(), MAX_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearInterval(tick);
+      clearTimeout(timer);
+    };
   }, [state]);
 
   async function begin() {
@@ -80,7 +86,7 @@ export function useDictation(onText: (text: string) => void) {
   }
 
   const toggle = () => void (state === 'recording' ? finish() : state === 'idle' ? begin() : undefined);
-  return { state, message, toggle };
+  return { state, message, seconds, toggle };
 }
 
 type FieldProps = Omit<TextInputProps, 'style'> & {
@@ -94,7 +100,7 @@ type FieldProps = Omit<TextInputProps, 'style'> & {
 export function DictationField({ value, onChangeText, mode = 'append', multiline, maxLength = 4000, ...rest }: FieldProps) {
   const valueRef = useRef(value);
   valueRef.current = value;
-  const { state, message, toggle } = useDictation((text) => {
+  const { state, message, seconds, toggle } = useDictation((text) => {
     const next = mode === 'replace' ? text : [valueRef.current.trim(), text].filter(Boolean).join(multiline ? '\n' : ' ');
     onChangeText(next.slice(0, maxLength));
   });
@@ -121,7 +127,7 @@ export function DictationField({ value, onChangeText, mode = 'append', multiline
       </View>
       {recording || state === 'transcribing' || message ? (
         <AppText variant="caption" tone="secondary" style={styles.hint} accessibilityLiveRegion="polite">
-          {recording ? 'Listening… tap stop when done (Hindi, English or Hinglish)' : state === 'transcribing' ? 'Transcribing…' : message}
+          {recording ? `● Listening 0:${String(seconds).padStart(2, '0')} · tap stop when done` : state === 'transcribing' ? 'Transcribing… you can keep typing' : message}
         </AppText>
       ) : null}
     </View>

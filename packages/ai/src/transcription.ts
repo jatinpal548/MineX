@@ -79,8 +79,8 @@ export function getTranscriptionProvider(): TranscriptionProvider {
       singleton = new OpenAiTranscriptionProvider('openai', 'https://api.openai.com/v1/audio/transcriptions', 'OPENAI_API_KEY', 'gpt-4o-mini-transcribe');
       return singleton;
     case 'groq':
-      // Whisper large-v3 handles Hindi, English and mixed Hindi-English speech.
-      singleton = new OpenAiTranscriptionProvider('groq', 'https://api.groq.com/openai/v1/audio/transcriptions', 'GROQ_API_KEY', 'whisper-large-v3');
+      // Whisper large-v3-turbo: same multilingual model family (Hindi, English, Hinglish), much faster.
+      singleton = new OpenAiTranscriptionProvider('groq', 'https://api.groq.com/openai/v1/audio/transcriptions', 'GROQ_API_KEY', 'whisper-large-v3-turbo');
       return singleton;
     case 'none':
     default:

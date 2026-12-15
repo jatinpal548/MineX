@@ -42467,7 +42467,7 @@ function getTranscriptionProvider() {
       singleton = new OpenAiTranscriptionProvider("openai", "https://api.openai.com/v1/audio/transcriptions", "OPENAI_API_KEY", "gpt-4o-mini-transcribe");
       return singleton;
     case "groq":
-      singleton = new OpenAiTranscriptionProvider("groq", "https://api.groq.com/openai/v1/audio/transcriptions", "GROQ_API_KEY", "whisper-large-v3");
+      singleton = new OpenAiTranscriptionProvider("groq", "https://api.groq.com/openai/v1/audio/transcriptions", "GROQ_API_KEY", "whisper-large-v3-turbo");
       return singleton;
     case "none":
     default:

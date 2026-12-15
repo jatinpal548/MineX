@@ -30,9 +30,27 @@ export async function startRecording(): Promise<{ ok: true } | { ok: false; reas
     const perm = await ensureMicPermission();
     if (!perm.granted) return { ok: false, reason: 'permission' };
     await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-    const { recording } = await Audio.Recording.createAsync(
-      Audio.RecordingOptionsPresets.HIGH_QUALITY,
-    );
+    // Speech-optimised: mono 16 kHz AAC at 32 kbps (~4x smaller than HIGH_QUALITY), which is what
+    // Whisper resamples to anyway - faster upload, same transcription quality.
+    const hq = Audio.RecordingOptionsPresets.HIGH_QUALITY!;
+    const { recording } = await Audio.Recording.createAsync({
+      ...hq,
+      web: hq.web ?? {},
+      android: {
+        extension: '.m4a',
+        outputFormat: Audio.AndroidOutputFormat.MPEG_4,
+        audioEncoder: Audio.AndroidAudioEncoder.AAC,
+        sampleRate: 16000,
+        numberOfChannels: 1,
+        bitRate: 32000,
+      },
+      ios: {
+        ...hq.ios,
+        sampleRate: 16000,
+        numberOfChannels: 1,
+        bitRate: 32000,
+      },
+    });
     activeRecording = recording;
     return { ok: true };
   } catch {

@@ -183,6 +183,8 @@ export interface CorrectiveActionDetail extends CorrectiveActionRow {
   closureNotes: string | null;
   rejectionReason: string | null;
   observationDescription: string | null;
+  observationCategory: string | null;
+  observationLocation: { lat: number; lng: number } | null;
   timeline: { key: string; label: string; at: string; note?: string | null }[];
 }
 
@@ -191,7 +193,7 @@ export async function getCorrectiveActionDetail(id: string): Promise<CorrectiveA
     .from('corrective_actions')
     .select(
       `${SELECT}, work_instructions, proof_prompt, proof_checks, closure_notes, rejection_reason, verified_at, closed_at,
-       observation:observations!corrective_actions_observation_id_fkey(id, title, risk, description)`,
+       observation:observations!corrective_actions_observation_id_fkey(id, title, risk, description, category, gps_latitude, gps_longitude)`,
     )
     .eq('id', id)
     .maybeSingle();
@@ -243,6 +245,11 @@ export async function getCorrectiveActionDetail(id: string): Promise<CorrectiveA
     closureNotes: (r.closure_notes as string) ?? null,
     rejectionReason: (r.rejection_reason as string) ?? null,
     observationDescription: (obs?.description as string) ?? null,
+    observationCategory: (obs?.category as string) ?? null,
+    observationLocation:
+      typeof obs?.gps_latitude === 'number' && typeof obs?.gps_longitude === 'number'
+        ? { lat: obs.gps_latitude as number, lng: obs.gps_longitude as number }
+        : null,
     timeline,
   };
 }

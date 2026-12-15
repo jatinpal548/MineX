@@ -1,6 +1,7 @@
 import { DictationField } from '@/components/inspection/DictationButton';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { hasPermission } from '@coalguard/config';
@@ -160,6 +161,16 @@ export default function CorrectiveActionDetailScreen() {
             <Row label={t('ca.created')} value={formatDateTime(ca.createdAt)} />
             <Row label={t('ca.dueDate')} value={ca.dueDate ? formatDateTime(ca.dueDate) : '—'} />
             {ca.mineName ? <Row label={t('review.mine')} value={ca.mineName} /> : null}
+            {ca.observationCategory ? <Row label="Category" value={ca.observationCategory} /> : null}
+            {ca.observationLocation ? (
+              <PressableScale
+                onPress={() => void Linking.openURL(`geo:${ca.observationLocation!.lat},${ca.observationLocation!.lng}?q=${ca.observationLocation!.lat},${ca.observationLocation!.lng}(Finding)`)}
+                accessibilityRole="link"
+                accessibilityLabel="Open finding location in maps"
+              >
+                <Row label="Location" value={`${ca.observationLocation.lat.toFixed(5)}, ${ca.observationLocation.lng.toFixed(5)} · open map`} />
+              </PressableScale>
+            ) : null}
           </AppCard>
 
           {ca.description ? (

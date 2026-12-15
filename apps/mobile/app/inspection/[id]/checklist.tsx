@@ -356,9 +356,10 @@ const ChecklistItemCard = memo(function ChecklistItemCard({
         <AppText variant="caption" tone="secondary">{item.guidance}</AppText>
       ) : null}
 
-      <View style={styles.responseRow} accessibilityRole="radiogroup">
-        {RESPONSES.map((r) => {
+      <View style={styles.switch} accessibilityRole="radiogroup">
+        {RESPONSES.map((r, i) => {
           const selected = item.response === r.value;
+          const dimmed = !!item.response && !selected;
           const c = theme.color.status[r.tone];
           return (
             <PressableScale
@@ -368,14 +369,15 @@ const ChecklistItemCard = memo(function ChecklistItemCard({
               accessibilityLabel={r.label}
               accessibilityState={{ selected }}
               style={[
-                styles.responseBtn,
-                selected
-                  ? { backgroundColor: c.solid, borderColor: c.solid }
-                  : { backgroundColor: theme.color.surface, borderColor: theme.color.border },
+                styles.segment,
+                r.value === 'na' && styles.segmentNarrow,
+                i > 0 && styles.segmentDivider,
+                selected ? { backgroundColor: c.solid } : null,
+                dimmed ? styles.segmentDimmed : null,
               ]}
             >
-              <Icon name={r.icon} size="sm" color={selected ? theme.color.textInverse : c.text} strokeWidth={2.4} />
-              <AppText variant="bodyStrong" color={selected ? theme.color.textInverse : theme.color.textPrimary}>
+              <Icon name={r.icon} size="sm" color={selected ? theme.color.textInverse : c.solid} strokeWidth={2.6} />
+              <AppText style={styles.segmentLabel} color={selected ? theme.color.textInverse : theme.color.textPrimary}>
                 {r.label}
               </AppText>
             </PressableScale>
@@ -459,17 +461,21 @@ const styles = StyleSheet.create({
   },
   itemHead: { flexDirection: 'row', justifyContent: 'space-between' },
   prompt: { lineHeight: 23 },
-  responseRow: { flexDirection: 'row', gap: theme.spacing[2], marginTop: theme.spacing[1] },
-  responseBtn: {
-    flex: 1,
-    minHeight: 52,
-    borderWidth: 1.5,
-    borderRadius: theme.radius.md,
+  switch: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: theme.spacing[1],
+    marginTop: theme.spacing[1],
+    minHeight: 56,
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderColor: theme.color.borderStrong,
+    backgroundColor: theme.color.surface,
+    overflow: 'hidden',
   },
+  segment: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 14 },
+  segmentNarrow: { flex: 0.8 },
+  segmentDivider: { borderLeftWidth: 1, borderLeftColor: theme.color.borderStrong },
+  segmentDimmed: { opacity: 0.45 },
+  segmentLabel: { fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },
   finding: {
     flexDirection: 'row',
     alignItems: 'center',

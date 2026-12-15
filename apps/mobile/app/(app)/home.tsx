@@ -154,7 +154,7 @@ export default function HomeScreen() {
               <Icon name="alerts" size="md" color={c.heroText} />
             </Pressable>
           </View>
-          <AppText style={styles.name} color={c.heroText} numberOfLines={1}>{displayName}</AppText>
+          <AppText style={styles.name} color={c.heroText} numberOfLines={2}>{displayName}</AppText>
           <AppText variant="caption" color={c.heroTextMuted}>{roleLabel}</AppText>
 
           <View style={styles.readout} accessibilityRole="summary">
@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
   stripePart: { flex: 1 },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   bell: { width: 44, height: 44, marginTop: -8, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
-  name: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6, marginTop: 18 },
+  name: { fontSize: 26, lineHeight: 32, fontWeight: '800', marginTop: 18, paddingRight: 4 },
 
   readout: {
     flexDirection: 'row',
