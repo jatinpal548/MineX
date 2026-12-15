@@ -24,7 +24,8 @@ function readEnv(file) {
   const out = {};
   for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (m && m[2]) out[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+    // Tolerate a value pasted with its own "KEY=" prefix (KEY=KEY=value).
+    if (m && m[2]) out[m[1]] = m[2].replace(new RegExp(`^${m[1]}=`), '').replace(/^['"]|['"]$/g, '');
   }
   return out;
 }
@@ -61,7 +62,7 @@ function run(cmd, args, extraEnv = {}) {
 }
 
 // 1. schema + seed. The URL is passed on the command line only, never written to config.
-run('npx', ['supabase', 'db', 'push', '--include-seed', '--yes', `"--remote=${env.DATABASE_URL}"`]);
+run('npx', ['supabase', 'db', 'push', '--include-seed', '--yes', `"--remote=${env.DATABASE_URL.replace(/^postgresql:/, 'postgres:')}"`]);
 
 // 2. demo photos
 run('node', ['supabase/seed/final/upload-evidence.mjs'], {
