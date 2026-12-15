@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -41,6 +41,9 @@ export function DataTable<T extends { id: string | number }>({
   stale?: boolean;
   caption?: string;
 }) {
+  // Interaction latency: when a cached list renders inside a click, build the first screenful in that
+  // frame and the remaining rows in a lower-priority pass (React 19 deferred value with an initial value).
+  const shown = useDeferredValue(rows, rows?.slice(0, 16));
   if (error) return <div className="p-4"><ErrorState error={error} onRetry={onRetry} /></div>;
   return (
     <div className="overflow-x-auto">
@@ -75,7 +78,7 @@ export function DataTable<T extends { id: string | number }>({
                   ))}
                 </tr>
               ))
-            : rows?.map((row) => (
+            : shown?.map((row) => (
                 <tr key={row.id} className="group border-b border-line last:border-0 hover:bg-sunken">
                   {columns.map((c) => (
                     <td
@@ -103,10 +106,10 @@ export function DataTable<T extends { id: string | number }>({
 export function RowLink({ to, params, children, sub }: { to: string; params?: Record<string, string>; children: ReactNode; sub?: ReactNode }) {
   return (
     <div className="min-w-0 py-1.5">
-      <Link to={to} params={params} className="block max-w-[46ch] truncate font-medium text-ink hover:underline">
+      <Link to={to} params={params} className="block max-w-[56vw] truncate font-medium text-ink hover:underline sm:max-w-[46ch]">
         <>{children}</>
       </Link>
-      {sub && <div className="mt-0.5 max-w-[46ch] truncate text-[12px] text-ink-3">{sub}</div>}
+      {sub && <div className="mt-0.5 max-w-[56vw] truncate text-[12px] text-ink-3 sm:max-w-[46ch]">{sub}</div>}
     </div>
   );
 }

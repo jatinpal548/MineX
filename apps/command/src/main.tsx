@@ -40,10 +40,14 @@ function App() {
 
   // Re-run route guards whenever identity or the restored cache changes (e.g. sign-in → redirect).
   useEffect(() => {
-    if (cacheReady) void router.invalidate();
+    // Never while auth is still loading: a load with a "loading" context redirects to /login.
+    if (auth.status !== 'loading' && cacheReady) void router.invalidate();
   }, [auth.status, cacheReady]);
 
   if (auth.status === 'loading' || !cacheReady) return <BootSplash />;
+  // Give the router the resolved identity before its first load; otherwise the initial match runs with
+  // the default "loading" context, redirects to /login, and bounces back (a visible flash on cold start).
+  if (router.options.context.auth !== context.auth) router.update({ ...router.options, context });
   return <RouterProvider router={router} context={context} />;
 }
 

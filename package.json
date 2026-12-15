@@ -21,7 +21,12 @@
     "lint": "npm run lint --workspaces --if-present",
     "build": "npm run build --workspace @coalguard/web",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
-    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\""
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "command": "npm run dev --workspace @coalguard/command",
+    "command:build": "npm run build --workspace @coalguard/command",
+    "command:start": "npm run start --workspace @coalguard/command",
+    "command:test": "npm run test --workspace @coalguard/command",
+    "command:e2e": "npm run test:e2e --workspace @coalguard/command"
   },
   "devDependencies": {
     "prettier": "^3.3.3",

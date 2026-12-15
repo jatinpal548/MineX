@@ -109,6 +109,9 @@ for (let r = 0; r < rounds; r++) {
     }
   };
 
+  // Truly cold: no persisted query cache (v2 keeps one in IndexedDB; legacy has none).
+  await page.goto(`${base}/favicon.svg`).catch(() => {});
+  await page.evaluate(() => new Promise((r) => { const q = indexedDB.deleteDatabase('keyval-store'); q.onsuccess = q.onerror = q.onblocked = () => r(null); }));
   const t0 = Date.now();
   await page.goto(`${base}/dashboard`, { waitUntil: 'commit' });
   await page.waitForFunction(READY, null, { timeout: 60_000, polling: 16 });
@@ -117,6 +120,13 @@ for (let r = 0; r < rounds; r++) {
   await page.waitForTimeout(1500); // let LCP/CLS settle
   const v = await page.evaluate(() => window.__vitals);
   const ttfb = await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.responseStart ?? null);
+  // Bytes on the wire (compressed), measured identically for both apps by the browser.
+  jsBytes = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .filter((e) => new URL(e.name).pathname.endsWith('.js'))
+      .reduce((a, e) => a + (e.encodedBodySize || e.transferSize || 0), 0),
+  );
   results.cold.push({ readyMs, settledMs: Math.max(readyMs, coldSettledMs), lcp: Math.round(v.lcp), cls: Number(v.cls.toFixed(4)), ttfb: ttfb && Math.round(ttfb), jsKB: Math.round(jsBytes / 1024) });
 
   for (const [i, route] of ROUTE_SEQUENCE.entries()) {

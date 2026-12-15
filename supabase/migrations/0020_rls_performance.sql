@@ -197,12 +197,17 @@ as $$
       from public.equipment e where (p_mine is null or e.mine_id = p_mine)),
     'env_breaches_7d', (select count(*) from public.environmental_readings er
         where er.is_breach and er.recorded_at >= now() - interval '7 days' and (p_mine is null or er.mine_id = p_mine)),
+    -- One grouped pass per table (not 2 correlated subqueries per week).
     'trend', (select coalesce(jsonb_agg(jsonb_build_object(
         'week', to_char(w.wk, 'YYYY-MM-DD'),
-        'raised', (select count(*) from obs where obs.created_at >= w.wk and obs.created_at < w.wk + interval '1 week'),
-        'closed', (select count(*) from ca where coalesce(ca.verified_at, ca.closed_at) >= w.wk
-                    and coalesce(ca.verified_at, ca.closed_at) < w.wk + interval '1 week')
-      ) order by w.wk), '[]') from weeks w),
+        'raised', coalesce(r.n, 0),
+        'closed', coalesce(c.n, 0)
+      ) order by w.wk), '[]')
+      from weeks w
+      left join (select date_trunc('week', created_at) wk, count(*) n from obs
+                 where created_at >= date_trunc('week', now()) - interval '11 weeks' group by 1) r on r.wk = w.wk
+      left join (select date_trunc('week', coalesce(verified_at, closed_at)) wk, count(*) n from ca
+                 where coalesce(verified_at, closed_at) >= date_trunc('week', now()) - interval '11 weeks' group by 1) c on c.wk = w.wk),
     'attention', jsonb_build_object(
       'awaiting_verification', (select coalesce(jsonb_agg(x), '[]') from (
           select id, title, priority, submitted_at, due_date from ca where status = 'submitted'
@@ -213,10 +218,11 @@ as $$
           order by due_date asc, case priority when 'critical' then 0 when 'high' then 1 when 'medium' then 2 else 3 end limit 6) x),
       'unassigned_critical', (select coalesce(jsonb_agg(x), '[]') from (
           select o.id, o.title, o.risk, o.created_at,
-                 (select c.id from ca c where c.observation_id = o.id order by c.updated_at desc limit 1) as action_id
+                 (select c.id from public.corrective_actions c where c.observation_id = o.id order by c.updated_at desc limit 1) as action_id
           from obs o
           where o.status in ('open','action_required','in_progress') and o.risk in ('critical','high')
-            and not exists (select 1 from ca c where c.observation_id = o.id and c.assigned_to is not null)
+            -- indexed table, not the CTE: a CTE has no index and made this O(findings x actions)
+            and not exists (select 1 from public.corrective_actions c where c.observation_id = o.id and c.assigned_to is not null)
           order by case o.risk when 'critical' then 0 else 1 end, o.created_at desc limit 6) x),
       'urgent', (select coalesce(jsonb_agg(x), '[]') from (
           select i.id, i.title, i.reported_at from public.incidents i

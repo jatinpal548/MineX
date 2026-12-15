@@ -20,7 +20,7 @@ function columns(today: string): Column<ActionRow>[] {
         </RowLink>
       ),
     },
-    { key: 'priority', header: 'Priority', cell: (r) => <Tag tone={meta(PRIORITY, r.priority).tone}>{meta(PRIORITY, r.priority).label}</Tag> },
+    { key: 'priority', header: 'Priority', hideBelow: 'sm', cell: (r) => <Tag tone={meta(PRIORITY, r.priority).tone}>{meta(PRIORITY, r.priority).label}</Tag> },
     { key: 'status', header: 'Status', cell: (r) => <Tag tone={meta(CA_STATUS, r.status).tone}>{meta(CA_STATUS, r.status).label}</Tag> },
     { key: 'assignee', header: 'Owner', hideBelow: 'md', cell: (r) => (r.assignee?.full_name ? <span>{r.assignee.full_name}</span> : <span className="text-high">Unassigned</span>) },
     {

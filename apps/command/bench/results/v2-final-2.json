@@ -1,0 +1,413 @@
+{
+  "summary": {
+    "label": "v2-final-2",
+    "cold": {
+      "readyMs": 131,
+      "settledMs": 980,
+      "lcp": 268,
+      "cls": 0,
+      "ttfb": 4,
+      "jsKB": 212
+    },
+    "nav": {
+      "first /inspections": {
+        "visibleMs": 64,
+        "settledMs": 389,
+        "inp": 24,
+        "failed": 0
+      },
+      "first /observations": {
+        "visibleMs": 39,
+        "settledMs": 496,
+        "inp": 16,
+        "failed": 0
+      },
+      "first /corrective-actions": {
+        "visibleMs": 46,
+        "settledMs": 398,
+        "inp": 16,
+        "failed": 0
+      },
+      "first /compliance": {
+        "visibleMs": 42,
+        "settledMs": 164,
+        "inp": 16,
+        "failed": 0
+      },
+      "first /grievances": {
+        "visibleMs": 25,
+        "settledMs": 181,
+        "inp": 16,
+        "failed": 0
+      },
+      "first /dashboard": {
+        "visibleMs": 39,
+        "settledMs": 47,
+        "inp": 24,
+        "failed": 0
+      },
+      "revisit /inspections": {
+        "visibleMs": 46,
+        "settledMs": 48,
+        "inp": 24,
+        "failed": 0
+      },
+      "revisit /corrective-actions": {
+        "visibleMs": 70,
+        "settledMs": 78,
+        "inp": 24,
+        "failed": 0
+      },
+      "revisit /dashboard": {
+        "visibleMs": 41,
+        "settledMs": 47,
+        "inp": 24,
+        "failed": 0
+      }
+    },
+    "navVisibleMedianMs": 44,
+    "navVisibleP95Ms": 101,
+    "navSettledMedianMs": 164,
+    "navSettledP95Ms": 496,
+    "inpMax": 56,
+    "failedNavigations": "0/45"
+  },
+  "raw": {
+    "label": "v2-final-2",
+    "base": "http://localhost:4180",
+    "date": "2026-12-15T06:57:54.768Z",
+    "rounds": 5,
+    "cold": [
+      {
+        "readyMs": 131,
+        "settledMs": 1137,
+        "lcp": 236,
+        "cls": 0,
+        "ttfb": 3,
+        "jsKB": 212
+      },
+      {
+        "readyMs": 130,
+        "settledMs": 976,
+        "lcp": 276,
+        "cls": 0,
+        "ttfb": 4,
+        "jsKB": 212
+      },
+      {
+        "readyMs": 140,
+        "settledMs": 1011,
+        "lcp": 268,
+        "cls": 0,
+        "ttfb": 4,
+        "jsKB": 212
+      },
+      {
+        "readyMs": 141,
+        "settledMs": 980,
+        "lcp": 280,
+        "cls": 0,
+        "ttfb": 3,
+        "jsKB": 212
+      },
+      {
+        "readyMs": 120,
+        "settledMs": 937,
+        "lcp": 252,
+        "cls": 0,
+        "ttfb": 4,
+        "jsKB": 212
+      }
+    ],
+    "nav": {
+      "first /inspections": [
+        {
+          "ms": 64,
+          "settledMs": 391,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 77,
+          "settledMs": 389,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 102,
+          "settledMs": 419,
+          "inp": 32,
+          "failed": false
+        },
+        {
+          "ms": 52,
+          "settledMs": 360,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 63,
+          "settledMs": 343,
+          "inp": 16,
+          "failed": false
+        }
+      ],
+      "first /observations": [
+        {
+          "ms": 39,
+          "settledMs": 514,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 35,
+          "settledMs": 344,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 44,
+          "settledMs": 528,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 37,
+          "settledMs": 413,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 44,
+          "settledMs": 496,
+          "inp": 16,
+          "failed": false
+        }
+      ],
+      "first /corrective-actions": [
+        {
+          "ms": 62,
+          "settledMs": 464,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 39,
+          "settledMs": 365,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 44,
+          "settledMs": 397,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 47,
+          "settledMs": 398,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 46,
+          "settledMs": 463,
+          "inp": 16,
+          "failed": false
+        }
+      ],
+      "first /compliance": [
+        {
+          "ms": 26,
+          "settledMs": 147,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 51,
+          "settledMs": 147,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 24,
+          "settledMs": 164,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 42,
+          "settledMs": 168,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 46,
+          "settledMs": 165,
+          "inp": 16,
+          "failed": false
+        }
+      ],
+      "first /grievances": [
+        {
+          "ms": 25,
+          "settledMs": 178,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 38,
+          "settledMs": 185,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 25,
+          "settledMs": 170,
+          "inp": 16,
+          "failed": false
+        },
+        {
+          "ms": 48,
+          "settledMs": 196,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 23,
+          "settledMs": 181,
+          "inp": 16,
+          "failed": false
+        }
+      ],
+      "first /dashboard": [
+        {
+          "ms": 36,
+          "settledMs": 47,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 45,
+          "settledMs": 49,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 37,
+          "settledMs": 47,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 44,
+          "settledMs": 46,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 39,
+          "settledMs": 48,
+          "inp": 32,
+          "failed": false
+        }
+      ],
+      "revisit /inspections": [
+        {
+          "ms": 101,
+          "settledMs": 104,
+          "inp": 32,
+          "failed": false
+        },
+        {
+          "ms": 42,
+          "settledMs": 46,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 34,
+          "settledMs": 47,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 46,
+          "settledMs": 48,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 49,
+          "settledMs": 65,
+          "inp": 32,
+          "failed": false
+        }
+      ],
+      "revisit /corrective-actions": [
+        {
+          "ms": 70,
+          "settledMs": 78,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 51,
+          "settledMs": 66,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 43,
+          "settledMs": 47,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 117,
+          "settledMs": 129,
+          "inp": 56,
+          "failed": false
+        },
+        {
+          "ms": 90,
+          "settledMs": 99,
+          "inp": 40,
+          "failed": false
+        }
+      ],
+      "revisit /dashboard": [
+        {
+          "ms": 38,
+          "settledMs": 48,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 51,
+          "settledMs": 68,
+          "inp": 32,
+          "failed": false
+        },
+        {
+          "ms": 41,
+          "settledMs": 46,
+          "inp": 32,
+          "failed": false
+        },
+        {
+          "ms": 45,
+          "settledMs": 47,
+          "inp": 24,
+          "failed": false
+        },
+        {
+          "ms": 37,
+          "settledMs": 47,
+          "inp": 24,
+          "failed": false
+        }
+      ]
+    }
+  }
+}
