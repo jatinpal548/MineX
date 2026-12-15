@@ -9,6 +9,6 @@ import { fileURLToPath } from 'node:url';
 const androidDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../android');
 const env = { ...process.env, EXPO_NO_METRO_WORKSPACE_ROOT: '1', NODE_ENV: 'production' };
 env.ANDROID_HOME ||= path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'Android', 'Sdk');
-const gradlew = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
-const r = spawnSync(gradlew, ['assembleRelease', '--console=plain'], { cwd: androidDir, env, stdio: 'inherit', shell: true });
+const gradlew = path.join(androidDir, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
+const r = spawnSync(`"${gradlew}"`, ['assembleRelease', '--console=plain'], { cwd: androidDir, env, stdio: 'inherit', shell: true });
 process.exit(r.status ?? 1);
