@@ -28,7 +28,7 @@ const CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
-  `img-src 'self' data: blob: ${supabaseOrigin} https://*.tile.openstreetmap.org`,
+  `img-src 'self' data: blob: ${supabaseOrigin} https://tile.openstreetmap.org https://*.tile.openstreetmap.org`,
   `media-src 'self' blob: ${supabaseOrigin}`,
   `connect-src 'self' ${supabaseOrigin} ${supabaseWs}`,
   "frame-ancestors 'none'",
