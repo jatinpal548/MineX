@@ -235,3 +235,86 @@ function ConfigureProof({ actionId }: { actionId: string }) {
     </form>
   );
 }
+
+/**
+ * Before / After review: the finding's original photo next to the worker's completion photo
+ * (work proof, or closure evidence), with who/when/where and the verification outcome.
+ */
+export function BeforeAfter({ ca }: { ca: ActionDetail }) {
+  const before = ca.observation?.evidence.find((e) => e.evidence_type === 'photo') ?? null;
+  const proof = ca.attempts.find((a) => a.submitted_at && !a.superseded_at) ?? null;
+  const closurePhoto = ca.evidence.find((e) => e.evidence_type === 'photo') ?? null;
+  const beforeUrl = useQuery({ ...signedUrls('evidence', before ? [before.storage_path] : []), enabled: !!before });
+  const closureUrl = useQuery({ ...signedUrls('evidence', closurePhoto ? [closurePhoto.storage_path] : []), enabled: !proof && !!closurePhoto });
+  if (!before && !proof && !closurePhoto) return null;
+
+  const outcome =
+    ca.status === 'verified' || ca.status === 'closed'
+      ? { tone: 'done' as const, text: `Verified${ca.verifier?.full_name ? ` by ${ca.verifier.full_name}` : ''}${ca.verified_at ? ` · ${fmtDateTime(ca.verified_at)}` : ''}` }
+      : ca.status === 'submitted'
+        ? { tone: 'medium' as const, text: 'Awaiting your review' }
+        : ca.status === 'rejected'
+          ? { tone: 'high' as const, text: 'Returned for rework' }
+          : { tone: 'neutral' as const, text: 'Work not submitted yet' };
+
+  const where = (lat: number | null | undefined, lng: number | null | undefined) =>
+    lat != null && lng != null ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'No location';
+
+  return (
+    <Section title="Before / After" actions={<Tag tone={outcome.tone}>{outcome.text}</Tag>} bodyClassName="p-0">
+      <div className="grid divide-y divide-line md:grid-cols-2 md:divide-x md:divide-y-0">
+        <figure className="p-4">
+          <figcaption className="mb-2 flex items-baseline justify-between gap-2">
+            <span className="label-caps">Before · finding</span>
+            <span className="text-[12px] text-ink-3">{before ? fmtDateTime(before.captured_at ?? before.created_at) : ''}</span>
+          </figcaption>
+          {before ? (
+            <Photo src={beforeUrl.data?.[before.storage_path]} pending={beforeUrl.isPending} alt={before.caption ?? 'Finding photo'} />
+          ) : (
+            <Blank text="No photo on the finding" />
+          )}
+          <p className="mt-2 text-[12.5px] text-ink-2">
+            {ca.observation?.title}
+            {before ? <span className="block text-ink-3">{where(before.gps_latitude, before.gps_longitude)}{before.is_simulated ? ' · demo photo' : ''}</span> : null}
+          </p>
+        </figure>
+        <figure className="p-4">
+          <figcaption className="mb-2 flex items-baseline justify-between gap-2">
+            <span className="label-caps">After · completed work</span>
+            <span className="text-[12px] text-ink-3">{proof?.submitted_at ? fmtDateTime(proof.submitted_at) : closurePhoto ? fmtDateTime(closurePhoto.created_at) : ''}</span>
+          </figcaption>
+          {proof ? (
+            <ProofPhoto attempt={proof} />
+          ) : closurePhoto ? (
+            <Photo src={closureUrl.data?.[closurePhoto.storage_path]} pending={closureUrl.isPending} alt={closurePhoto.caption ?? 'Completion photo'} />
+          ) : (
+            <Blank text="Waiting for the worker's completion photo" />
+          )}
+          <p className="mt-2 text-[12.5px] text-ink-2">
+            Submitted by {ca.assignee?.full_name ?? ca.assignee?.email ?? '—'}
+            {proof ? (
+              <span className="block text-ink-3">
+                {where(proof.gps_latitude, proof.gps_longitude)} · code {proof.code}
+                {proof.decision ? ` · ${DECISION_LABEL[proof.decision]}` : ''}
+              </span>
+            ) : null}
+          </p>
+        </figure>
+      </div>
+    </Section>
+  );
+}
+
+function Photo({ src, pending, alt }: { src?: string; pending: boolean; alt: string }) {
+  return src ? (
+    <a href={src} target="_blank" rel="noreferrer noopener" className="block overflow-hidden rounded-sm border border-line">
+      <img src={src} alt={alt} className="h-64 w-full bg-shell object-cover" />
+    </a>
+  ) : (
+    <Blank text={pending ? 'Loading photo…' : 'Photo not available'} />
+  );
+}
+
+function Blank({ text }: { text: string }) {
+  return <div className="flex h-64 items-center justify-center rounded-sm border border-dashed border-line bg-sunken text-[12.5px] text-ink-3">{text}</div>;
+}

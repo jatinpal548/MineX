@@ -25,7 +25,7 @@ export default function InspectionDetailPage() {
         // Legacy rule: an open finding with no action, or whose latest action can still be (re)assigned and has no owner.
         return latest ? ASSIGNABLE.includes(latest.status) && !latest.assigned_to : ['open', 'action_required', 'in_progress'].includes(o.status);
       })
-      .map((o) => ({ id: o.id, title: o.title, risk: o.risk, requiredSkill: o.required_skill, assigneeName: null }));
+      .map((o) => ({ id: o.id, title: o.title, risk: o.risk, requiredSkill: o.required_skill, category: o.category, assigneeName: null }));
   }, [i]);
 
   if (!i) return null;

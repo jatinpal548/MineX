@@ -21,7 +21,7 @@ import { Button, Field, KeyValue, Mono, PageHeader, Section, Tag } from '@/compo
 import { toast } from '@/components/ui/toast';
 import { EvidenceGrid } from '@/components/evidence/EvidenceGrid';
 import { AssignDialog } from '@/components/governance/AssignDialog';
-import { WorkProof } from '@/components/governance/WorkProof';
+import { BeforeAfter, WorkProof } from '@/components/governance/WorkProof';
 import { DispatchBoard } from '@/components/governance/DispatchBoard';
 import { describeAction } from './dashboard';
 
@@ -64,6 +64,7 @@ export default function ActionDetailPage() {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]">
         <div className="space-y-4">
           <Governance ca={ca} proofEnabled={proofEnabled} />
+          <BeforeAfter ca={ca} />
 
           <Section title="The work">
             <div className="space-y-3 text-[13.5px] leading-6">

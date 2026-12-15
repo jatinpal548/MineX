@@ -22,6 +22,7 @@ export interface AssignableIssue {
   title: string;
   risk: string | null;
   requiredSkill: string | null;
+  category?: string | null;
   assigneeName: string | null;
 }
 
@@ -127,7 +128,8 @@ export function IssueAssignment({ inspectionId, issues }: { inspectionId: string
                     <span className="block truncate font-medium">{i.title}</span>
                     <span className="mt-1 flex items-center gap-2 text-[12px] text-ink-2">
                       {i.risk && <Tag tone={meta(RISK, i.risk).tone}>{meta(RISK, i.risk).label}</Tag>}
-                      {skillLabel(i.requiredSkill) ?? 'Trade not set'}
+                      {i.category ? <span className="font-medium text-ink">{i.category}</span> : null}
+                      <span>{skillLabel(i.requiredSkill) ?? 'Trade not set'}</span>
                     </span>
                   </span>
                 </button>
@@ -137,7 +139,7 @@ export function IssueAssignment({ inspectionId, issues }: { inspectionId: string
         </div>
 
         <div className="bg-surface p-4">
-          <h3 className="label-caps mb-2">Qualified and available</h3>
+          <h3 className="label-caps mb-2">Recommended workers · matching trade, available now</h3>
           {!issue ? (
             <p className="text-[13px] text-ink-2">Select an issue to see who can take it.</p>
           ) : (
