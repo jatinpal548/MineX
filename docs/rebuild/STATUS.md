@@ -141,3 +141,12 @@ The owner reports that the Supabase auth settings (disable sign-up, enable TOTP)
 - The Expo 58 upgrade (remaining toolchain advisories).
 - Physical-device testing.
 - Dropping the legacy `profiles.mfa_*` columns where 0008 exists (owner decision).
+
+## Final submission sprint (2026-12-15, in progress)
+
+- [x] Mobile checkpoint: tag `mobile-pre-sprint-20261215`.
+- [x] Final demo seed: `supabase/seed/final/demo.sql` (fixed IDs, fictional, labelled demo) + `upload-evidence.mjs`; registered in `config.toml [db.seed]`. Dry-run passed locally (rolled back).
+- [x] AI: Groq/OpenAI-compatible LLM + Whisper transcription providers (`AI_PROVIDER=groq`, `TRANSCRIBE_PROVIDER=groq`, `GROQ_API_KEY`); falls back to the labelled heuristic without a key.
+- [ ] New hosted Supabase project: blocked on `npx supabase login` (owner action). Then `projects create`, `link`, `db push --include-seed`, `config push`, upload evidence.
+- [ ] Point `apps/command/.env.local` and `apps/mobile/.env` at the new project; verify web; emulator test; APK (local Gradle build, `android/`).
+- Mobile app renamed "MineX" in `app.json`.
