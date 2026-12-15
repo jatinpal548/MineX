@@ -47,7 +47,7 @@ export function getLlmProvider(): LlmProvider {
     case 'groq': {
       const apiKey = key || process.env.GROQ_API_KEY || '';
       if (!apiKey) break;
-      llmSingleton = new OpenAiCompatibleLlmProvider('groq', process.env.AI_MODEL || 'llama-3.3-70b-versatile', GROQ_BASE_URL, apiKey);
+      llmSingleton = new OpenAiCompatibleLlmProvider('groq', process.env.AI_MODEL || 'openai/gpt-oss-120b', GROQ_BASE_URL, apiKey);
       return llmSingleton;
     }
     case 'openai': {
