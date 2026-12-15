@@ -9,6 +9,16 @@ import { fmtDate, fmtNumber, fmtRelative, fmtShortDate, titleCase } from '@/lib/
 import { PRIORITY, RISK, meta } from '@/lib/status';
 import { EmptyState, ErrorState, MetricStrip, PageHeader, Section, Tag } from '@/components/ui/primitives';
 import { ProportionBar, STATUS_COLORS, TrendChart } from '@/components/ui/charts';
+import {
+  ActionPipeline,
+  ComplianceSnapshot,
+  InspectionVolume,
+  PriorityFindings,
+  RecentInspections,
+  RiskMapPanel,
+  RiskSignals,
+  StatusBreakdown,
+} from '@/components/dashboard/Insights';
 
 /**
  * Overview. One RPC (dashboard_summary) returns every figure and the attention queue; activity loads
@@ -20,6 +30,7 @@ export default function DashboardPage() {
   const me = useMe();
   const summary = useQuery(q.dashboard(mine));
   const activity = useQuery(q.recentActivity(mine));
+  const insights = useQuery(q.dashboardInsights(mine)).data;
   const mineName = mine ? me.mines.find((m) => m.id === mine)?.name : null;
 
   if (summary.error) return <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />;
@@ -40,6 +51,22 @@ export default function DashboardPage() {
           <RiskComposition d={d} />
           <ClosureTrend d={d} />
         </div>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <PriorityFindings ins={insights} />
+        <RiskMapPanel mine={mine} />
+      </div>
+      <ActionPipeline ins={insights} />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <RecentInspections ins={insights} />
+        <div className="space-y-4">
+          <InspectionVolume ins={insights} d={d} />
+          <StatusBreakdown ins={insights} />
+        </div>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <ComplianceSnapshot d={d} />
+        <RiskSignals ins={insights} />
       </div>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <Section title="Recent governance activity" bodyClassName="p-0">

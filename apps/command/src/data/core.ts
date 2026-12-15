@@ -436,3 +436,127 @@ export const signedUrls = (bucket: 'evidence' | 'work-proof', paths: string[]) =
     staleTime: 25 * 60_000,
     gcTime: 25 * 60_000,
   });
+
+/* ---- dashboard insights (legacy command-centre coverage) ---------------------------------- */
+
+export interface DashboardInsights {
+  findingStatus: Record<string, number>;
+  actionStatus: Record<string, number>;
+  priorityFindings: { id: string; title: string; risk: string; status: string; category: string | null; createdAt: string; mineName: string | null; hasLocation: boolean }[];
+  lanes: {
+    unassigned: { id: string; title: string; priority: string; dueDate: string | null }[];
+    inProgress: { id: string; title: string; priority: string; dueDate: string | null; assignee: string | null }[];
+    readyToVerify: { id: string; title: string; priority: string; dueDate: string | null; assignee: string | null }[];
+    counts: { unassigned: number; inProgress: number; readyToVerify: number };
+  };
+  recentInspections: { id: string; title: string; status: string; risk: string | null; at: string; mineName: string | null; inspector: string | null; findings: number; evidence: number; actions: number; mapped: boolean }[];
+  inspectionsWeekly: { week: string; count: number }[];
+  recurring: { category: string; count: number; highest: string }[];
+  aiSignals: { id: string; risk: string | null; summary: string | null; simulated: boolean; at: string; entityId: string | null }[];
+}
+
+const RISK_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+const weekStart = (d: Date) => {
+  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
+  return x.toISOString().slice(0, 10);
+};
+
+export const dashboardInsights = (mine?: string) =>
+  queryOptions({
+    queryKey: ['dashboard', 'insights', mine ?? 'all'],
+    queryFn: async (): Promise<DashboardInsights> => {
+      const scope = <T extends { eq: (c: string, v: string) => T }>(qb: T) => (mine ? qb.eq('mine_id', mine) : qb);
+      const since = new Date(Date.now() - 12 * 7 * 864e5).toISOString();
+      const [obs, cas, insp, weekly, ai] = await Promise.all([
+        scope(supabase.from('observations').select('id, title, risk, status, category, created_at, gps_latitude, mine:mines!observations_mine_id_fkey(name)').order('created_at', { ascending: false }).limit(1000)),
+        scope(supabase.from('corrective_actions').select('id, title, priority, status, assigned_to, due_date, assignee:profiles!corrective_actions_assigned_to_fkey(full_name)').order('created_at', { ascending: false }).limit(1000)),
+        scope(
+          supabase
+            .from('inspections')
+            .select('id, title, status, overall_risk, submitted_at, created_at, gps_latitude, mine:mines!inspections_mine_id_fkey(name), inspector:profiles!inspections_inspector_id_fkey(full_name), observations(count), evidence(count), corrective_actions(count)')
+            .neq('status', 'planned')
+            .order('created_at', { ascending: false })
+            .limit(6),
+        ),
+        scope(supabase.from('inspections').select('submitted_at').gte('submitted_at', since).limit(5000)),
+        supabase.from('ai_analyses').select('id, risk, summary, output, created_at, entity_id, entity_type').eq('status', 'completed').order('created_at', { ascending: false }).limit(4),
+      ]);
+      for (const r of [obs, cas, insp, weekly, ai]) if (r.error) throw r.error;
+      type Named = { name?: string; full_name?: string } | null;
+      const one = (v: unknown) => (Array.isArray(v) ? (v[0] as Named) : (v as Named)) ?? null;
+      const cnt = (v: unknown) => (Array.isArray(v) ? Number((v[0] as { count?: number } | undefined)?.count ?? 0) : 0);
+
+      const obsRows = obs.data ?? [];
+      const findingStatus: Record<string, number> = {};
+      for (const o of obsRows) findingStatus[o.status] = (findingStatus[o.status] ?? 0) + 1;
+      const open = obsRows.filter((o) => !['resolved', 'verified', 'closed'].includes(o.status));
+
+      const byCat = new Map<string, { count: number; highest: string }>();
+      for (const o of open) {
+        const k = o.category || 'Uncategorised';
+        const cur = byCat.get(k) ?? { count: 0, highest: 'low' };
+        cur.count += 1;
+        if ((RISK_RANK[o.risk] ?? 9) < (RISK_RANK[cur.highest] ?? 9)) cur.highest = o.risk;
+        byCat.set(k, cur);
+      }
+
+      const caRows = cas.data ?? [];
+      const actionStatus: Record<string, number> = {};
+      for (const a of caRows) actionStatus[a.status] = (actionStatus[a.status] ?? 0) + 1;
+      const pick = (rows: typeof caRows) =>
+        [...rows]
+          .sort((a, b) => (RISK_RANK[a.priority] ?? 9) - (RISK_RANK[b.priority] ?? 9) || (a.due_date ?? '9').localeCompare(b.due_date ?? '9'))
+          .slice(0, 3)
+          .map((a) => ({ id: a.id, title: a.title, priority: a.priority, dueDate: a.due_date, assignee: one(a.assignee)?.full_name ?? null }));
+      const unassigned = caRows.filter((a) => a.status === 'open' && !a.assigned_to);
+      const inProgress = caRows.filter((a) => ['assigned', 'in_progress', 'overdue', 'rejected'].includes(a.status));
+      const ready = caRows.filter((a) => a.status === 'submitted');
+
+      const weeks = new Map<string, number>();
+      for (let i = 11; i >= 0; i -= 1) weeks.set(weekStart(new Date(Date.now() - i * 7 * 864e5)), 0);
+      for (const r of weekly.data ?? []) {
+        if (!r.submitted_at) continue;
+        const k = weekStart(new Date(r.submitted_at));
+        if (weeks.has(k)) weeks.set(k, (weeks.get(k) ?? 0) + 1);
+      }
+
+      return {
+        findingStatus,
+        actionStatus,
+        priorityFindings: [...open]
+          .sort((a, b) => (RISK_RANK[a.risk] ?? 9) - (RISK_RANK[b.risk] ?? 9) || b.created_at.localeCompare(a.created_at))
+          .slice(0, 5)
+          .map((o) => ({ id: o.id, title: o.title, risk: o.risk, status: o.status, category: o.category, createdAt: o.created_at, mineName: one(o.mine)?.name ?? null, hasLocation: o.gps_latitude != null })),
+        lanes: {
+          unassigned: pick(unassigned),
+          inProgress: pick(inProgress),
+          readyToVerify: pick(ready),
+          counts: { unassigned: unassigned.length, inProgress: inProgress.length, readyToVerify: ready.length },
+        },
+        recentInspections: (insp.data ?? []).map((i) => ({
+          id: i.id,
+          title: i.title,
+          status: i.status,
+          risk: i.overall_risk,
+          at: i.submitted_at ?? i.created_at,
+          mineName: one(i.mine)?.name ?? null,
+          inspector: one(i.inspector)?.full_name ?? null,
+          findings: cnt(i.observations),
+          evidence: cnt(i.evidence),
+          actions: cnt(i.corrective_actions),
+          mapped: i.gps_latitude != null,
+        })),
+        inspectionsWeekly: [...weeks].map(([week, count]) => ({ week, count })),
+        recurring: [...byCat].map(([category, v]) => ({ category, ...v })).sort((a, b) => b.count - a.count).slice(0, 5),
+        aiSignals: (ai.data ?? []).map((a) => ({
+          id: a.id,
+          risk: a.risk,
+          summary: a.summary,
+          simulated: Boolean((a.output as { simulated?: boolean } | null)?.simulated),
+          at: a.created_at,
+          entityId: a.entity_type === 'observation' ? a.entity_id : null,
+        })),
+      };
+    },
+  });
