@@ -193,7 +193,7 @@ export async function getCorrectiveActionDetail(id: string): Promise<CorrectiveA
     .from('corrective_actions')
     .select(
       `${SELECT}, work_instructions, proof_prompt, proof_checks, closure_notes, rejection_reason, verified_at, closed_at,
-       observation:observations!corrective_actions_observation_id_fkey(id, title, risk, description, category, gps_latitude, gps_longitude)`,
+       finding:observations!corrective_actions_observation_id_fkey(description, category, gps_latitude, gps_longitude)`,
     )
     .eq('id', id)
     .maybeSingle();
@@ -202,7 +202,8 @@ export async function getCorrectiveActionDetail(id: string): Promise<CorrectiveA
 
   const base = mapRow(data as Record<string, unknown>);
   const r = data as Record<string, unknown>;
-  const obs = Array.isArray(r.observation) ? r.observation[0] : r.observation;
+  // Detail-only finding fields use their own alias: embedding `observation` twice is rejected by PostgREST.
+  const obs = Array.isArray(r.finding) ? r.finding[0] : r.finding;
 
   const { data: logs } = await supabase
     .from('audit_logs')
