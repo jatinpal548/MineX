@@ -1,3 +1,9 @@
+-- ============================================================================================
+-- QUARANTINED (MineX v2 security audit, finding S4). DO NOT RUN.
+-- This script disables row-level security on EVERY public table. Any signed-in user would then be
+-- able to read and modify all data in every mine. It was renamed to .txt so tooling never runs it.
+-- Kept only for the historical record.
+-- ============================================================================================
 -- Restore dashboard data for signed-in users (run once in the Supabase SQL Editor).
 --
 -- 0010 turned RLS on for every table, but the live database is missing the

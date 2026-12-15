@@ -44,6 +44,19 @@ export function AppShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  if (!me.isActive) {
+    return (
+      <main className="mx-auto max-w-lg px-6 py-20">
+        <p className="label-caps">Account deactivated</p>
+        <h1 className="mt-1 text-[20px] font-semibold">This account has been deactivated.</h1>
+        <p className="mt-2 text-[13px] text-ink-2">Contact your mine administrator if you need access restored.</p>
+        <button type="button" className="link mt-6 text-[13px]" onClick={() => void signOut(me.id)}>
+          Sign out
+        </button>
+      </main>
+    );
+  }
+
   if (!me.hasCommandAccess) {
     return (
       <main className="mx-auto max-w-lg px-6 py-20">

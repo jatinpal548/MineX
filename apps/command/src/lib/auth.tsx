@@ -34,7 +34,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    let lastUserId: string | null = null;
     const apply = async (session: Session | null) => {
+      // Any sign-out (this tab, another tab, refresh-token expiry) drops the previous user's cache.
+      if (lastUserId && session?.user.id !== lastUserId) await clearUserCache(lastUserId);
+      lastUserId = session?.user.id ?? null;
       const status = await resolveStatus(session);
       if (active) setState({ status, session });
     };
@@ -182,6 +186,8 @@ export const meQuery = (userId: string, email: string) =>
     queryKey: ['me', userId],
     queryFn: () => loadMe(userId, email),
     staleTime: 5 * 60_000,
+    // Picks up deactivation and role changes while the app stays open.
+    refetchInterval: 5 * 60_000,
   });
 
 /** The current user. Only call inside the authenticated app shell. */

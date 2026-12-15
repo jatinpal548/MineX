@@ -86,6 +86,9 @@ export function createApi(env: ApiEnv) {
     });
     const { data, error } = await db.auth.getUser(token);
     if (error || !data.user) return c.json({ error: 'Invalid or expired session.' }, 401);
+    // A valid JWT is not enough: deactivated accounts are refused until their token expires.
+    const { data: profile } = await db.from('profiles').select('is_active').eq('id', data.user.id).maybeSingle();
+    if (!profile?.is_active) return c.json({ error: 'This account is deactivated.' }, 403);
     c.set('user', { id: data.user.id });
     c.set('token', token);
     c.set('db', db);

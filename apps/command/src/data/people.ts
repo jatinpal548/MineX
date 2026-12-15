@@ -620,17 +620,9 @@ async function runGrievanceTransition(
   });
 
   if (g.assignedToId && g.assignedToId !== actor.id) {
-    // Best effort, as in legacy: a missing notification must not undo the transition.
-    await supabase.from('notifications').insert({
-      recipient_id: g.assignedToId,
-      title: `Grievance ${to}`,
-      body: `"${g.title}" was marked ${to}.`,
-      priority: to === 'resolved' || to === 'closed' ? 'info' : 'warning',
-      category: 'grievance',
-      resource_type: 'grievance',
-      resource_id: g.id,
-      action_url: `/grievances/${g.id}`,
-    });
+    // Best effort, as in legacy. Users cannot insert notifications for other people (RLS), so this goes
+    // through notify_grievance (0021), which only ever messages the grievance's own assignee.
+    await supabase.rpc('notify_grievance', { p_grievance: g.id });
   }
 
   return { to, auditFailed: Boolean(audit.error) };
