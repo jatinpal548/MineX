@@ -6,7 +6,6 @@ import { useConnectivity } from '@/lib/connectivity';
 import { useI18n } from '@/lib/i18n';
 import { useFieldUser } from '@/hooks/useFieldUser';
 import { Icon } from '@/components/Icon';
-import { AiServerSettings } from '@/components/AiServerSettings';
 import {
   Screen,
   AppHeader,
@@ -118,8 +117,6 @@ export default function ProfileScreen() {
           </Section>
         </>
       )}
-
-      <AiServerSettings />
 
       <Section title={t('profile.language')}>
         {languages.map((l, i) => {

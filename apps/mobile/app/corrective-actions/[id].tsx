@@ -1,4 +1,4 @@
-import { DictationButton } from '@/components/inspection/DictationButton';
+import { DictationField } from '@/components/inspection/DictationButton';
 import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,6 @@ import {
 import { Icon } from '@/components/Icon';
 import { WorkProof } from '@/components/WorkProof';
 import { ParentEvidenceStrip } from '@/components/inspection/ParentEvidenceStrip';
-import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
 import {
   getCorrectiveActionDetail,
   startCorrectiveAction,
@@ -212,17 +211,6 @@ export default function CorrectiveActionDetailScreen() {
             ) : null}
           </View>
 
-          <View style={styles.section}>
-            <SectionHeader title={t('obs.voiceNote')} />
-            {user.mine.mineId && user.userId ? (
-              <VoiceNoteRecorder
-                parent={{ kind: 'corrective_action', correctiveActionId: ca.id }}
-                mineId={user.mine.mineId}
-                uploadedBy={user.userId}
-                editable={canWork}
-              />
-            ) : null}
-          </View>
 
           {ca.proofPrompt ? (
             <WorkProof key={ca.id} actionId={ca.id} prompt={ca.proofPrompt} checks={ca.proofChecks}
@@ -292,15 +280,13 @@ export default function CorrectiveActionDetailScreen() {
           ) : null}
           {mode === 'submit' && !ca.proofPrompt ? (
             <AppCard>
-              <TextInput
+              <DictationField
                 value={closureText}
                 onChangeText={setClosureText}
                 placeholder={t('ca.closureNotes')}
                 placeholderTextColor={theme.color.textSecondary}
                 multiline
-                style={styles.input}
               />
-              <DictationButton onText={(text) => setClosureText((current) => [current.trim(), text].filter(Boolean).join('\n'))} />
               <AppButton
                 label={busy === 'submit' ? t('state.loading') : t('ca.submitForVerification')}
                 icon="completed"

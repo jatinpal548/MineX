@@ -19,7 +19,6 @@ import {
   Skeleton,
 } from '@/components/ui';
 import { ParentEvidenceStrip } from '@/components/inspection/ParentEvidenceStrip';
-import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
 import { fetchIncidentDetail, type IncidentDetail } from '@/features/incident/repository';
 import { getIncidentDraftLocal } from '@/features/incident/offlineRepo';
 import { INCIDENT_STATUS_LABEL, INCIDENT_TYPE_LABEL } from '@/features/incident/types';
@@ -167,17 +166,6 @@ export default function IncidentDetailScreen() {
         ) : null}
       </View>
 
-      <View style={styles.section}>
-        <SectionHeader title={t('obs.voiceNote')} />
-        {user.mine.mineId && user.userId ? (
-          <VoiceNoteRecorder
-            parent={{ kind: 'incident', incidentId: inc.id }}
-            mineId={user.mine.mineId}
-            uploadedBy={user.userId}
-            editable={false}
-          />
-        ) : null}
-      </View>
 
       {inc.ai ? (
         <View style={styles.section}>

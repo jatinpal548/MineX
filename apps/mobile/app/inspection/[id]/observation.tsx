@@ -1,6 +1,6 @@
-import { DictationButton } from '@/components/inspection/DictationButton';
-import { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { DictationField } from '@/components/inspection/DictationButton';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { theme } from '@/lib/theme';
@@ -12,6 +12,7 @@ import {
   AppButton,
   AppCard,
   StatusBadge,
+  PressableScale,
   SectionHeader,
 } from '@/components/ui';
 import { Icon } from '@/components/Icon';
@@ -25,7 +26,6 @@ import {
 } from '@/features/inspection/offlineRepo';
 import { isHighOrCritical, type DraftObservation } from '@/features/inspection/types';
 import { EvidenceCapture } from '@/components/inspection/EvidenceCapture';
-import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
 import type { LocationResult } from '@/lib/media/types';
 import { useI18n } from '@/lib/i18n';
 import { classifyRisk, type RiskAnalysis } from '@/lib/ai/classifyRisk';
@@ -37,6 +37,19 @@ const RISK_TONE: Record<RiskLevel, 'safe' | 'warning' | 'highRisk' | 'critical'>
   high: 'highRisk',
   critical: 'critical',
 };
+
+function confirmCritical(): Promise<boolean> {
+  return new Promise((resolve) =>
+    Alert.alert(
+      'Confirm critical severity',
+      'Critical findings alert the mine manager immediately. Confirm the area is made safe and the severity is correct.',
+      [
+        { text: 'Review', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Confirm critical', style: 'destructive', onPress: () => resolve(true) },
+      ],
+    ),
+  );
+}
 
 export default function ObservationScreen() {
   const { id, itemId } = useLocalSearchParams<{ id: string; itemId: string }>();
@@ -58,7 +71,9 @@ export default function ObservationScreen() {
   const [description, setDescription] = useState(existing?.description ?? '');
   const [category, setCategory] = useState(existing?.category ?? item?.section ?? '');
   const [risk, setRisk] = useState<RiskLevel | null>(existing?.risk ?? 'medium');
-  const [photoException, setPhotoException] = useState(existing?.photoException ?? '');
+  const [riskTouched, setRiskTouched] = useState(false);
+  const aiRequest = useRef(0);
+  const lastAiKey = useRef<string | null>(existing?.aiRationale ? 'restored' : null);
 
   const [ai, setAi] = useState<RiskAnalysis | null>(
     existing?.aiRationale
@@ -102,7 +117,7 @@ export default function ObservationScreen() {
       correctiveActionId: caId,
       correctiveActionPriority: caId && risk && isHighOrCritical(risk) ? risk : null,
       evidenceCount,
-      photoException: photoException.trim() || null,
+      photoException: null,
       hasLocation: existing?.hasLocation ?? false,
       ...overrides,
     }),
@@ -118,7 +133,6 @@ export default function ObservationScreen() {
       ai,
       caId,
       evidenceCount,
-      photoException,
       existing?.hasLocation,
     ],
   );
@@ -165,12 +179,9 @@ export default function ObservationScreen() {
   ]);
 
   const runAi = useCallback(async () => {
-    if (!canSubmitTitle) {
-      setError('Add a short title before running the analysis.');
-      return;
-    }
-    setBusy('ai');
-    setError(null);
+    if (title.trim().length < 8) return;
+    const request = ++aiRequest.current;
+    setBusy((b) => b ?? 'ai');
     try {
       const input = {
         title: title.trim(),
@@ -179,6 +190,7 @@ export default function ObservationScreen() {
         context: item?.prompt ?? null,
       };
       const result = await classifyRisk(input);
+      if (request !== aiRequest.current) return; // a newer analysis superseded this one
       const oId = await ensureObservation();
       const analysisId = await saveAiAnalysisOffline({
         inspectionId: id ?? '',
@@ -188,20 +200,24 @@ export default function ObservationScreen() {
         result,
       });
 
+      if (request !== aiRequest.current) return;
       setAi(result);
-      setRisk(result.risk);
+      // Advisory: never overwrite a severity the inspector chose themselves.
+      const nextRisk = riskTouched ? risk : result.risk;
+      if (!riskTouched) setRisk(result.risk);
       setAiAnalysisId(analysisId);
       mergeObservation(
-        buildDraftObservation({ id: oId, risk: result.risk, aiAnalysisId: analysisId }),
+        buildDraftObservation({ id: oId, risk: nextRisk ?? result.risk, aiAnalysisId: analysisId }),
       );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Risk analysis failed. Try again.');
+    } catch {
+      // AI is optional: classifyRisk already falls back to the labelled on-device heuristic.
     } finally {
-      setBusy(null);
+      if (request === aiRequest.current) setBusy((b) => (b === 'ai' ? null : b));
     }
   }, [
     id,
-    canSubmitTitle,
+    riskTouched,
+    risk,
     title,
     description,
     category,
@@ -211,6 +227,17 @@ export default function ObservationScreen() {
     mergeObservation,
     buildDraftObservation,
   ]);
+
+  // Analyse automatically once the title is meaningful; re-run (debounced) when the text changes.
+  useEffect(() => {
+    const key = [title.trim(), description.trim(), category.trim()].join('|').toLowerCase();
+    if (title.trim().length < 8 || key === lastAiKey.current) return;
+    const timer = setTimeout(() => {
+      lastAiKey.current = key;
+      void runAi();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [title, description, category, runAi]);
 
   const proposeCorrectiveAction = useCallback(async () => {
     if (!id || !mineId || !risk) return;
@@ -250,10 +277,11 @@ export default function ObservationScreen() {
       setError('A title of at least 3 characters is required.');
       return;
     }
-    if (evidenceCount === 0 && photoException.trim().length < 10) {
-      setError('Attach a photo or explain why photography was unsafe or prohibited.');
+    if (evidenceCount === 0) {
+      setError('Take at least one photo of the failed item.');
       return;
     }
+    if (risk === 'critical' && !(await confirmCritical())) return;
     setBusy('save');
     setError(null);
     try {
@@ -274,7 +302,7 @@ export default function ObservationScreen() {
         description: description.trim(),
         category: category.trim() || null,
         risk,
-        photoException: photoException.trim() || null,
+        photoException: null,
         ...gps,
       });
       mergeObservation(
@@ -297,7 +325,6 @@ export default function ObservationScreen() {
     category,
     risk,
     location,
-    photoException,
     evidenceCount,
     existing?.hasLocation,
     mergeObservation,
@@ -353,16 +380,14 @@ export default function ObservationScreen() {
           <AppText variant="label" tone="secondary">
             Description
           </AppText>
-          <TextInput
+          <DictationField
             value={description}
             onChangeText={setDescription}
             placeholder="What did you see? Where exactly? Any immediate action taken?"
             placeholderTextColor={theme.color.textSecondary}
             multiline
-            style={[styles.input, styles.multiline]}
             accessibilityLabel="Observation description"
           />
-          <DictationButton onText={(text) => setDescription((current) => [current.trim(), text].filter(Boolean).join('\n').slice(0, 4000))} />
         </View>
 
         <View style={styles.field}>
@@ -400,20 +425,13 @@ export default function ObservationScreen() {
               ensureObservation={ensureObservation}
               onCountChange={setEvidenceCount}
               onLocation={setLocation}
+              autoOpen={!existing}
             />
           ) : (
             <AppText variant="caption" tone="secondary">
               Evidence capture needs a mine assignment.
             </AppText>
           )}
-        </View>
-
-        <View style={styles.field}>
-          <AppText variant="label" tone="secondary">Photography exception</AppText>
-          <TextInput value={photoException} onChangeText={setPhotoException} maxLength={500} multiline
-            placeholder="Only when taking a photo is unsafe or prohibited: explain why."
-            placeholderTextColor={theme.color.textSecondary} style={[styles.input, styles.multiline]}
-            accessibilityLabel="Photography exception" />
         </View>
 
         <View style={styles.field}>
@@ -424,87 +442,71 @@ export default function ObservationScreen() {
             accessibilityLabel="Additional remarks" />
         </View>
 
-        {/* -------- voice note -------- */}
-        {mineId && id ? (
-          <View style={styles.section}>
-            <SectionHeader title={t('obs.voiceNote')} />
-            <VoiceNoteRecorder
-              parent={{ kind: 'observation', inspectionId: id, observationId: obsId ?? 'pending' }}
-              resolveParent={async () => ({
-                kind: 'observation',
-                inspectionId: id,
-                observationId: await ensureObservation(),
-              })}
-              mineId={mineId}
-              uploadedBy={user.userId ?? ''}
-            />
-          </View>
-        ) : null}
-
+        {/* -------- severity: AI-suggested, inspector-confirmed -------- */}
         <View style={styles.section}>
-          <SectionHeader title="Severity" />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing[2] }}>
-            {(['low', 'medium', 'high', 'critical'] as const).map((level) => (
-              <AppButton key={level} label={level.charAt(0).toUpperCase() + level.slice(1)}
-                variant={risk === level ? 'primary' : 'secondary'} onPress={() => setRisk(level)} />
-            ))}
-          </View>
-        </View>
-
-        {/* -------- AI risk analysis -------- */}
-        <View style={styles.section}>
-          <SectionHeader title={t('obs.aiRisk')} />
-          {ai ? (
-            <AppCard style={styles.aiCard}>
-              <View style={styles.aiHead}>
-                <StatusBadge label={ai.risk.toUpperCase()} tone={RISK_TONE[ai.risk]} />
-                <View style={styles.aiSourceRow}>
-                  <Icon name="ai" size="xs" color={theme.color.textSecondary} />
-                  <AppText variant="caption" tone="secondary">
-                    {ai.source === 'server' ? 'Server' : 'On-device'}
-                    {ai.simulated ? ' - simulated' : ''}
+          <SectionHeader
+            title="Severity"
+            trailing={
+              <AppText variant="caption" tone="secondary">
+                {busy === 'ai'
+                  ? 'Analysing…'
+                  : ai
+                    ? `${ai.simulated ? 'Rule-based estimate' : 'AI suggestion'}: ${ai.risk}`
+                    : title.trim().length < 8
+                      ? 'AI suggests once a title is entered'
+                      : ''}
+              </AppText>
+            }
+          />
+          <View style={styles.severityRow}>
+            {(['low', 'medium', 'high', 'critical'] as const).map((level) => {
+              const selected = risk === level;
+              const tone = theme.color.status[RISK_TONE[level]];
+              return (
+                <PressableScale
+                  key={level}
+                  onPress={() => {
+                    setRisk(level);
+                    setRiskTouched(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`Severity ${level}${ai?.risk === level ? ', suggested' : ''}`}
+                  style={[
+                    styles.severityBtn,
+                    selected
+                      ? { backgroundColor: tone.tint, borderColor: tone.solid }
+                      : { backgroundColor: theme.color.surface, borderColor: theme.color.border },
+                  ]}
+                >
+                  <AppText variant="bodyStrong" color={selected ? tone.text : theme.color.textSecondary}>
+                    {level.charAt(0).toUpperCase() + level.slice(1)}
                   </AppText>
-                </View>
-              </View>
+                  {ai?.risk === level ? <View style={[styles.suggestDot, { backgroundColor: tone.solid }]} /> : null}
+                </PressableScale>
+              );
+            })}
+          </View>
+          {ai ? (
+            <View style={styles.aiCard}>
               <AppText variant="caption" tone="secondary" style={styles.aiText}>
                 {ai.rationale}
               </AppText>
-              {ai.recommendations.length > 0 ? (
-                <View style={styles.recs}>
-                  {ai.recommendations.map((r, i) => (
-                    <View key={i} style={styles.recRow}>
-                      <View style={styles.recDot} />
-                      <AppText variant="caption" tone="secondary" style={styles.flex}>
-                        {r}
-                      </AppText>
-                    </View>
-                  ))}
+              {ai.recommendations.slice(0, 3).map((r, i) => (
+                <View key={i} style={styles.recRow}>
+                  <View style={styles.recDot} />
+                  <AppText variant="caption" style={styles.flex}>
+                    {r}
+                  </AppText>
                 </View>
-              ) : null}
-              <AppButton
-                label={busy === 'ai' ? 'Re-analysing...' : 'Re-run analysis'}
-                variant="ghost"
-                icon="sync"
-                onPress={runAi}
-                disabled={busy !== null}
-                style={styles.reRun}
-              />
-            </AppCard>
-          ) : (
-            <AppCard style={styles.aiCard}>
+              ))}
               <AppText variant="caption" tone="secondary">
-                Not analysed yet. AI can suggest a risk level from your title, description and the
-                failed check.
+                {ai.simulated
+                  ? 'AI unavailable: keyword-based estimate. Confirm the severity yourself.'
+                  : 'Advisory only. You decide the final severity.'}
               </AppText>
-              <AppButton
-                label={busy === 'ai' ? 'Analysing...' : 'Run risk analysis'}
-                icon="ai"
-                onPress={runAi}
-                disabled={busy !== null || !canSubmitTitle}
-                style={styles.reRun}
-              />
-            </AppCard>
-          )}
+            </View>
+          ) : null}
         </View>
 
         {/* -------- corrective action (high/critical only) -------- */}
@@ -588,7 +590,17 @@ const styles = StyleSheet.create({
   multiline: { minHeight: 88, textAlignVertical: 'top' },
 
   section: { gap: theme.spacing[2] },
-  aiCard: { gap: theme.spacing[3] },
+  aiCard: { gap: theme.spacing[2] },
+  severityRow: { flexDirection: 'row', gap: theme.spacing[2] },
+  severityBtn: {
+    flex: 1,
+    minHeight: 52,
+    borderWidth: 1.5,
+    borderRadius: theme.radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suggestDot: { position: 'absolute', top: 6, right: 6, width: 6, height: 6, borderRadius: 3 },
   aiHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   aiSourceRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[1] },
   aiText: { lineHeight: 18 },

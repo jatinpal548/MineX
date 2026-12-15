@@ -1,4 +1,4 @@
-import { DictationButton } from '@/components/inspection/DictationButton';
+import { DictationField } from '@/components/inspection/DictationButton';
 import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, TextInput } from 'react-native';
 import { AppButton, AppCard, AppText } from '@/components/ui';
@@ -129,10 +129,9 @@ export function WorkProof({ actionId, prompt, checks, canSubmit, onSubmitted }: 
           {photo ? <AppText variant="caption">{photoLocation ? 'Photo location: ' + photoLocation.status : 'Finding photo location…'}</AppText> : null}
           {!uploadStarted ? <AppButton label={photo ? 'Retake photo' : 'Capture proof photo'}
             disabled={!online || busy || seconds === 0} onPress={() => setCamera(true)} /> : null}
-          <TextInput accessibilityLabel="Completion notes" placeholder="Completion notes (optional)"
+          <DictationField accessibilityLabel="Completion notes" placeholder="Completion notes (optional)"
             placeholderTextColor={theme.color.textSecondary} value={notes} onChangeText={setNotes}
-            editable={!busy} maxLength={2000} multiline style={styles.input} />
-          <DictationButton onText={(text) => setNotes((current) => [current.trim(), text].filter(Boolean).join('\n').slice(0, 2000))} />
+            editable={!busy} maxLength={2000} multiline />
           <AppButton label="Submit proof for review" loading={busy}
             disabled={!online || busy || seconds === 0 || !preview} onPress={() => void submit()} />
           <AppButton label="Get a fresh code" variant="secondary" disabled={!online || busy}

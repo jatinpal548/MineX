@@ -1,4 +1,4 @@
-import { DictationButton } from '@/components/inspection/DictationButton';
+import { DictationField } from '@/components/inspection/DictationButton';
 import { useCallback, useState } from 'react';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { ScrollView, StyleSheet, TextInput } from 'react-native';
@@ -74,8 +74,7 @@ export default function FieldServices() {
       <AppCard style={styles.content}>
         <AppText variant="subheading">{attendanceCorrection ? 'Attendance correction request' : 'Confidential complaint'}</AppText>
         <TextInput accessibilityLabel="Complaint title" placeholder="Subject" value={title} maxLength={120} onChangeText={setTitle} style={styles.input} />
-        <TextInput accessibilityLabel="Complaint details" placeholder="What happened?" value={description} maxLength={2000} multiline onChangeText={setDescription} style={styles.input} />
-          <DictationButton onText={(text) => setDescription((current) => [current.trim(), text].filter(Boolean).join('\n').slice(0, 2000))} />
+        <DictationField accessibilityLabel="Complaint details" placeholder="What happened?" value={description} maxLength={2000} multiline onChangeText={setDescription} />
         <AppButton label="Submit complaint" disabled={busy || !title.trim() || !description.trim()} onPress={() => void save('complaint')} />
         {complaints.map((row) => <AppText key={row.id}>{row.title} · {row.status.replaceAll('_', ' ')}</AppText>)}
       </AppCard>

@@ -19,25 +19,30 @@ export interface TranscribeResult {
 
 const TIMEOUT_MS = 45_000;
 
-export async function transcribeRecording(uri: string): Promise<string | null> {
+export type DictationResult = { text: string | null; reason?: 'unconfigured' | 'offline' | 'empty' | 'failed' };
+
+export async function transcribeRecording(uri: string): Promise<DictationResult> {
   const base = await getAiServerUrl();
-  if (!base) return null;
+  if (!base) return { text: null, reason: 'unconfigured' };
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return { text: null, reason: 'failed' };
+  const form = new FormData();
+  form.append('audio', { uri, type: 'audio/mp4', name: 'dictation.m4a' } as unknown as Blob);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return null;
-    const form = new FormData();
-    form.append('audio', { uri, type: 'audio/mp4', name: 'dictation.m4a' } as unknown as Blob);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     const response = await fetch(base + '/api/ai/transcribe', {
       method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token }, body: form,
       signal: controller.signal,
-    }).finally(() => clearTimeout(timer));
-    if (!response.ok) return null;
+    });
+    if (!response.ok) return { text: null, reason: 'failed' };
     const result: TranscribeResult = await response.json();
-    return result.available && !result.simulated ? result.text?.trim() || null : null;
+    const text = result.available && !result.simulated ? result.text?.trim() || null : null;
+    return text ? { text } : { text: null, reason: result.available ? 'empty' : 'failed' };
   } catch {
-    return null;
+    return { text: null, reason: 'offline' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

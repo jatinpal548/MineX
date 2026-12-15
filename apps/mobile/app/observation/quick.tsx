@@ -1,4 +1,4 @@
-import { DictationButton } from '@/components/inspection/DictationButton';
+import { DictationField } from '@/components/inspection/DictationButton';
 import { useCallback, useRef, useState } from 'react';
 import {
   Alert,
@@ -29,7 +29,6 @@ import {
 import { Icon } from '@/components/Icon';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { ParentEvidenceStrip } from '@/components/inspection/ParentEvidenceStrip';
-import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
 import type { LocationResult } from '@/lib/media/types';
 import { saveQuickObservationOffline } from '@/features/inspection/offlineRepo';
 
@@ -213,16 +212,14 @@ export default function QuickObservationScreen() {
             <AppText variant="label" tone="secondary">
               {t('obs.description')}
             </AppText>
-            <TextInput
+            <DictationField
               value={description}
               onChangeText={setDescription}
               placeholder={t('incident.descriptionPlaceholder')}
               placeholderTextColor={theme.color.textSecondary}
               multiline
-              style={[styles.input, styles.multiline]}
               accessibilityLabel={t('obs.description')}
             />
-          <DictationButton onText={(text) => setDescription((current) => [current.trim(), text].filter(Boolean).join('\n').slice(0, 4000))} />
           </View>
 
           <View style={styles.field}>
@@ -243,20 +240,6 @@ export default function QuickObservationScreen() {
             ) : null}
           </View>
 
-          <View style={styles.field}>
-            <SectionHeader title={t('obs.voiceNote')} />
-            {ready ? (
-              <VoiceNoteRecorder
-                parent={{ kind: 'observation', inspectionId: obsId, observationId: obsId }}
-                resolveParent={async () => {
-                  await persist();
-                  return { kind: 'observation', inspectionId: obsId, observationId: obsId };
-                }}
-                mineId={mineId!}
-                uploadedBy={user.userId!}
-              />
-            ) : null}
-          </View>
 
           <View style={styles.field}>
             <SectionHeader title={t('ai.assisted')} />

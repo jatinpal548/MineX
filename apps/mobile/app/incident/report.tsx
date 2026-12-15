@@ -1,4 +1,4 @@
-import { DictationButton } from '@/components/inspection/DictationButton';
+import { DictationField } from '@/components/inspection/DictationButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -28,7 +28,6 @@ import {
 import { Icon } from '@/components/Icon';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { ParentEvidenceStrip } from '@/components/inspection/ParentEvidenceStrip';
-import { VoiceNoteRecorder } from '@/components/inspection/VoiceNoteRecorder';
 import type { LocationResult } from '@/lib/media/types';
 import { saveIncidentOffline } from '@/features/incident/offlineRepo';
 import {
@@ -267,16 +266,14 @@ export default function IncidentReportScreen() {
             <AppText variant="label" tone="secondary">
               {t('incident.description')}
             </AppText>
-            <TextInput
+            <DictationField
               value={description}
               onChangeText={setDescription}
               placeholder={t('incident.descriptionPlaceholder')}
               placeholderTextColor={theme.color.textSecondary}
               multiline
-              style={[styles.input, styles.multiline]}
               accessibilityLabel={t('incident.description')}
             />
-          <DictationButton onText={(text) => setDescription((current) => [current.trim(), text].filter(Boolean).join('\n').slice(0, 4000))} />
           </View>
 
           <View style={styles.field}>
@@ -298,21 +295,6 @@ export default function IncidentReportScreen() {
             ) : null}
           </View>
 
-          {/* voice note */}
-          <View style={styles.field}>
-            <SectionHeader title={t('obs.voiceNote')} />
-            {evidenceReady ? (
-              <VoiceNoteRecorder
-                parent={{ kind: 'incident', incidentId }}
-                resolveParent={async () => {
-                  await persist();
-                  return { kind: 'incident', incidentId };
-                }}
-                mineId={user.mine.mineId!}
-                uploadedBy={user.userId!}
-              />
-            ) : null}
-          </View>
 
           {/* AI */}
           <View style={styles.field}>

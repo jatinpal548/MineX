@@ -184,7 +184,7 @@ export default function ReviewScreen() {
         <View style={styles.locRow}>
           <Icon name="image" size="sm" color={theme.color.textSecondary} />
           <AppText variant="caption" tone="secondary">
-            {t('review.photos', { n: photoTotal })} · {t('review.voiceNotes', { n: voiceTotal })}
+            {t('review.photos', { n: photoTotal })}
           </AppText>
         </View>
       </AppCard>
@@ -227,7 +227,7 @@ export default function ReviewScreen() {
       {/* SUBMIT */}
       {failuresWithoutEvidence > 0 ? (
         <AppText variant="caption" color={theme.color.status.warning.text} style={styles.gateNote}>
-          {failuresWithoutEvidence} failed check(s) need a photo or a documented photography exception.
+          {failuresWithoutEvidence} failed check(s) still need a photo.
         </AppText>
       ) : null}
       {progress.mandatoryRemaining > 0 ? (

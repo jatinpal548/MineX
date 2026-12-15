@@ -36,6 +36,8 @@ interface Props {
   ensureObservation: () => Promise<string>;
   onCountChange?: (count: number) => void;
   onLocation?: (location: LocationResult) => void;
+  /** open the camera immediately (failed checklist item with no photo yet) */
+  autoOpen?: boolean;
 }
 
 const LOCATION_MESSAGE: Record<LocationResult['status'], string> = {
@@ -55,6 +57,7 @@ export function EvidenceCapture({
   ensureObservation,
   onCountChange,
   onLocation,
+  autoOpen,
 }: Props) {
   const { t } = useI18n();
   const [items, setItems] = useState<EvidenceRow[]>([]);
@@ -63,7 +66,7 @@ export function EvidenceCapture({
   const [location, setLocation] = useState<LocationResult>({ status: 'idle' });
   const [busy, setBusy] = useState<null | 'pick' | 'upload' | 'gps'>(null);
   const [locating, setLocating] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(!!autoOpen);
   const [error, setError] = useState<string | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);

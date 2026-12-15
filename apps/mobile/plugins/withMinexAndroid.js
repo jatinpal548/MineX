@@ -1,11 +1,7 @@
 /**
  * MineX Android build settings, applied on every `expo prebuild` so they survive
  * regeneration of the git-ignored android/ folder:
- *  1. Network security: Supabase is always called over https://. Plain HTTP is
- *     permitted so the optional AI server can be a laptop on whatever Wi-Fi or
- *     hotspot the demo uses (its IP changes and Android cannot allow-list IP
- *     ranges). Set MINEX_HTTPS_ONLY=1 at prebuild to forbid cleartext entirely
- *     when the AI server has an https:// address.
+ *  1. Network security: HTTPS only (Supabase and the hosted AI backend).
  *  2. ABIs: arm64-v8a (physical phones) + x86_64 (emulator) to keep builds fast.
  */
 const fs = require('fs');
@@ -22,7 +18,9 @@ function lanHost() {
 }
 
 function networkSecurityXml() {
-  const cleartext = process.env.MINEX_HTTPS_ONLY === '1' ? 'false' : 'true';
+  // HTTPS only: Supabase and the AI backend are both https://. MINEX_ALLOW_CLEARTEXT=1 re-enables
+  // plain HTTP for local development against a laptop API.
+  const cleartext = process.env.MINEX_ALLOW_CLEARTEXT === '1' ? 'true' : 'false';
   return `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
   <base-config cleartextTrafficPermitted="${cleartext}">
