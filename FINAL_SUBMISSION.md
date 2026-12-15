@@ -2,126 +2,126 @@
 
 MineX is an AI-assisted governance and compliance monitoring system for coal mines. It has two apps:
 
-- **MineX Command:** a web app for managers, at `apps/command`.
-- **MineX:** an Android app for inspectors and field workers, at `apps/mobile`.
+- **MineX Command:** a web app for managers, at https://minex-command.vercel.app.
+- **MineX:** an Android app for inspectors and field workers.
 
-Both apps use one hosted Supabase project, which provides the Postgres database, row-level security, authentication, storage and realtime updates.
+Both apps use one hosted Supabase project, which provides the Postgres database, row-level security, authentication, storage and realtime updates. The AI runs on Groq behind the MineX API, which is hosted on Vercel over HTTPS.
 
 ## What is where
 
 | Item | Location |
 |---|---|
-| Web app (v2) | `apps/command` (Vite, React 19, TanStack Router/Query, Hono API) |
-| Android app | `apps/mobile` (Expo SDK 52, React Native 0.76) |
-| Android APK | `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` |
+| Web app (live) | https://minex-command.vercel.app |
+| Web app source | `apps/command` (Vite, React 19, TanStack Router/Query; Hono API in `server/`, deployed as `api/index.mjs`) |
+| Android app source | `apps/mobile` (Expo SDK 52, React Native 0.76) |
+| **Android APK** | `E:\Minor Project - MineX\apps\mobile\android\app\build\outputs\apk\release\app-release.apk` |
 | Database migrations | `supabase/migrations` 0001–0021 (all applied to the final project) |
-| Demo data | `supabase/seed/seed.sql` (reference data) and `supabase/seed/final/demo.sql` (demo records) |
-| One-command database setup | `node scripts/final-db-setup.mjs --apply` |
-| Legacy web app (Next.js) | Removed from the project; preserved in git tag `legacy-20261214-224142` and in `E:\MineX_Backups\` |
-| Backups | `E:\MineX_Backups\` (legacy code backup, live data export from 15 Dec 2026) |
+| GitHub | https://github.com/jatinpal548/MineX (`main`) |
+| Backups | `E:\MineX_Backups\` |
 
 ## Demo logins
 
-All demo accounts use the password `Coalguard#123`. These are fictional demo accounts.
+All accounts are fictional demo accounts, with the password `Coalguard#123`.
 
-| Role | Email | Use |
+| Role | Email | Trade |
 |---|---|---|
-| Mine Manager | `manager.jayant@coalguard.demo` | Web: dashboard, assign, verify, reports |
-| Field Inspector | `inspector.jayant@coalguard.demo` | Android: inspections. Web: own work |
-| Worker (general safety, mechanical) | `worker1.jayant@coalguard.demo` | Android: tasks and work proof |
-| Worker (electrical) | `worker2.jayant@coalguard.demo` | Android: tasks and work proof |
+| Mine Manager (Priya Sharma) | `manager.jayant@coalguard.demo` | Web: dashboard, assign, verify |
+| Field Inspector (Ravi Kumar) | `inspector.jayant@coalguard.demo` | Android: inspections |
+| Worker: Neha Singh | `worker2.jayant@coalguard.demo` | Electrical |
+| Worker: Amit Verma | `worker1.jayant@coalguard.demo` | Safety & housekeeping |
+| Worker: Imran Khan | `worker3.jayant@coalguard.demo` | Machinery & mechanical |
+| Worker: Sunil Oraon | `worker4.jayant@coalguard.demo` | Geotechnical, environment, ventilation |
 
-Other supporting accounts: `maintenance`, `safety`, `hr` and `contractor`, each `.jayant@coalguard.demo`.
+## Demo inspections (Jayant OC)
 
-## Live deployment (recommended for the demo)
+| Inspection | Failed item becomes | Category | State, for the demo |
+|---|---|---|---|
+| A. Electrical Safety: 11 kV Substation | HT panel interlock bypassed | Electrical → Neha | **Verified**: full loop done, before/after visible |
+| B. Daily Safety Round: East Highwall | Tension crack behind bench 4 (critical) | Geotechnical | **Unassigned**: assign it live, and Sunil is recommended |
+| C. Safety & PPE: Bench 3 Edge Protection | Edge barricade missing | Safety equipment → Amit | **Awaiting review**: approve it live (before/after) |
+| D. Equipment & Machinery: Dumper Fleet | none, all passed | Not applicable | Normal inspection |
 
-- **Web app (HTTPS):** https://minex-command.vercel.app. It serves the same app and the AI API (`/api/ai/*`) on Vercel.
-- **Phone AI server:** in the app, open **Profile → AI server**, enter `https://minex-command.vercel.app` and tap **Save and test**. AI analysis and voice-to-text then work on any network over HTTPS, with no laptop server needed.
-- **Redeploy after changes:** `node scripts/vercel-deploy.mjs`. It needs `npx vercel login` once and reads values from `supabase/.env.final`.
+## Setup on demo day
 
-## Start the demo locally (fallback)
+1. **Phone:** install `app-release.apk`, allowing "install unknown apps". If an older MineX or MineX Field is installed, uninstall it first. Open **MineX** and sign in. No server address, Wi-Fi pairing or laptop is needed; any internet connection (Wi-Fi or mobile data) works.
+2. **Laptop:** open https://minex-command.vercel.app and sign in as the manager.
 
-You need Node 20+ and this PC on the same Wi-Fi as the phone.
+The inspection history is empty, so the demo starts from a clean slate. Templates, mines, accounts, compliance records, grievances and urgent reports are kept.
 
-```powershell
-cd "E:\Minor Project - MineX"
-npm run command:build
-npm run command:start
-```
-
-- **Web app:** http://localhost:8788. One server provides both the web app and the AI API.
-- **Phone:** the APK calls the AI API at `http://192.168.0.3:8788`, this PC's Wi-Fi address. If that address changes, see Troubleshooting.
-- **Stop:** press `Ctrl+C` in that window.
-
-For development with hot reload, use `npm run web` (same as `npm run command`) and open http://localhost:5173.
-
-**Install the APK:** copy `app-release.apk` to the phone, open it and allow "install unknown apps". The app is called **MineX**.
+**Local fallback** (only if the internet fails for the web app): run `npm run command:build`, then `npm run command:start`, and open http://localhost:8788.
 
 ## Demo script (about 10 minutes)
 
-1. **Web, manager:** open the dashboard. It shows the open findings, the critical highwall crack, one action awaiting verification, one overdue action and one urgent near-miss report.
-2. **Phone, inspector:** sign in, start an inspection, pick a template and answer the checklist.
-   - Mark an item **Fail**. The evidence screen opens: take a photo (GPS is recorded automatically) and add a remark, typed or dictated.
-3. Submit the inspection. The phone confirms it is saved on the server. The web dashboard and inspection list update without a refresh.
-4. **Web:** open the new finding. The AI risk classification and recommendations are shown, and a person still decides.
-5. Open the critical action **"Stabilise East highwall bench 4"** and assign it to an eligible worker. Only workers with the matching skill are offered.
-6. **Phone, worker:** the task appears. Submit work proof: a photo with the one-time code and GPS.
-7. **Web:** open **"Restore HT panel 2 interlock"** (already submitted) and approve it, or ask for rework. The status updates in both apps and notifications are created.
-8. **Web, Reports:** export the CSV.
+1. **Web, manager:** walk through the dashboard: KPIs, priority findings, risk map, action pipeline, compliance and risk signals.
+2. **Web:** open action **C, "Install edge barricade along bench 3 drop"**. The Before / After panel shows the finding photo next to Amit's completion photo. Approve it in **Work proof**; the status becomes Verified.
+3. **Web:** open inspection **B**. The finding is already classified Geotechnical, and **Sunil Oraon** is the recommended worker. Assign him.
+4. **Phone, worker4 (Sunil):** the task is at the top of the home queue, with category, location, due date and the before photo. Submit work proof: a photo with the one-time code; GPS is automatic.
+5. **Web:** the proof arrives. Review it in Before / After and approve it.
+6. **Phone, inspector (Ravi):** **Start inspection**, then mark an item **Fail**. The camera opens, GPS is attached, and you can type or dictate the title (Hindi, English or Hinglish). The AI suggests the severity; submit.
+7. **Web:** the new inspection and finding appear on the dashboard automatically, already categorised, with matching workers recommended.
 
-## Configuration
+## Configuration (variable names only; values are git-ignored)
 
-These variable names are needed. The values are in git-ignored files and must never be committed.
-
-| File | Variables |
+| Where | Variables |
 |---|---|
-| `supabase/.env.final` | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `GROQ_API_KEY` |
-| `apps/command/.env.local` (generated) | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `AI_PROVIDER=groq`, `GROQ_API_KEY`, `TRANSCRIBE_PROVIDER=groq`, `ALLOWED_ORIGINS` |
-| `apps/mobile/.env` (generated, public values only) | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_WEB_API_URL` |
+| `supabase/.env.final` (source for scripts) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `GROQ_API_KEY` |
+| Vercel project `minex-command` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `AI_PROVIDER=groq`, `TRANSCRIBE_PROVIDER=groq`, `GROQ_API_KEY` (secret) |
+| `apps/mobile/.env` (public values only) | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_WEB_API_URL=https://minex-command.vercel.app` |
 
-The service-role key and the Groq key are used only on the server. They are never sent to the browser or the phone.
+The Groq key and the service-role key never reach the browser or the APK. The APK is HTTPS-only, with plain HTTP disabled.
 
-## Feature checklist
+Useful commands:
 
-**Verified** (on the final hosted project, 15 Dec 2026):
+- `node scripts/vercel-deploy.mjs`: redeploy the web app and API. Pushing to `main` also redeploys automatically.
+- `npm run build:apk:local --workspace @coalguard/mobile`: rebuild the APK. It takes about 15 minutes.
+- `node scripts/final-db-setup.mjs --apply`: set up a fresh Supabase project from scratch.
+- `node scripts/seed-demo-loop.mjs`: re-apply the demo workers and the four inspections (idempotent).
+- `node scripts/e2e-loop-check.mjs`: run the full loop check, which cleans up after itself.
+- `node scripts/clean-inspections.mjs`: clear the inspection history again. Without `--apply` it only counts; with `--apply` it snapshots to `E:\MineX_Backups` first.
 
-- [x] All 21 migrations applied in order to a fresh project; demo data and demo photos loaded.
-- [x] Public sign-up disabled; storage buckets private; manager and inspector demo logins work.
-- [x] Web manager dashboard counts match the database (5 open findings, 1 critical, 1 awaiting verification, 1 overdue, 1 urgent report).
-- [x] Evidence and work-proof photos load from private storage through signed links.
-- [x] Real AI risk classification through the API (Groq `openai/gpt-oss-120b`).
-- [x] Speech-to-text through the API (Groq Whisper): English exact; Hinglish test clip transcribed recognisably.
-- [x] Production web build and server (`npm run command:build`, `npm run command:start`); API reachable on the LAN address.
-- [x] APK builds locally. It contains only the new project URL and no service-role key, and targets arm64-v8a and x86_64.
-- [x] APK installs and opens to the sign-in screen on the Android emulator.
-- [x] Mobile type check passes; web unit tests pass.
+## Feature status
 
-**Not yet verified on a device** (test on the phone before the demo):
+Verified on 15 Dec 2026 against the hosted project:
 
-- [ ] Inspector sign-in in the APK, inspection submission, evidence photo with GPS, and offline queue.
-- [ ] Worker task and work-proof submission from the phone; manager approval reflected in the app.
-- [ ] Real Hindi speech, recorded from the phone microphone.
-- [ ] Phone reaching the AI server across Windows Firewall.
+- [x] **Full loop, run end to end** with each role's own session (`node scripts/e2e-loop-check.mjs`; it cleans up after itself):
+  - an inspection with a failed item and a photo with GPS is submitted;
+  - the finding is categorised automatically (Machinery, mechanical);
+  - the matching worker is recommended (only Imran Khan) and assigned;
+  - the worker sees the task and submits work proof;
+  - the manager sees the before and after evidence and approves;
+  - the status shows Verified for both the manager and the worker.
+- [x] All 6 demo accounts sign in.
+- [x] Demo inspections classified correctly: Electrical, Geotechnical, Safety equipment. Recommendations: Sunil for B, Amit for C.
+- [x] Web: dashboard sections, the Before/After panel and recommended workers checked in the browser. The live site is deployed.
+- [x] AI risk (Groq `gpt-oss-120b`) and transcription (Groq `whisper-large-v3-turbo`) answer through the hosted HTTPS API.
+- [x] Mobile code type-checks and lints cleanly. The APK contains only the new project and the HTTPS API (see below).
+
+Not verified on a device (do one practice run on the phone before the demo):
+
+- [ ] The new mobile screens on a real phone: home, section checklist, Pass/Fail/N/A switch, inline mic, automatic AI severity, worker task details.
+- [ ] Real Hindi speech from a phone microphone.
 
 ## Known limitations
 
-- **Demo data is fictional.** The demo photos are labelled "SIMULATED FIELD EVIDENCE". The seeded findings carry a "demo dataset" photo exception, because simulated photos do not count as real evidence.
-- **AI is advisory.** It uses the Groq `openai/gpt-oss-120b` model. If Groq is unreachable, the app falls back to a keyword check that is clearly labelled as simulated. A person always makes the decision.
-- **Voice-to-text** uses Groq Whisper large-v3, which supports Hindi, English and mixed speech. English was verified end to end; Hindi follows the provider's support.
-- **AI features on the phone** need the PC's API server on the same Wi-Fi. Plain HTTP is allowed for that one purpose. Inspections and sync go straight to Supabase over HTTPS and do not depend on it.
-- The `apps/mobile/android/` folder is generated and git-ignored. If it is regenerated (`expo prebuild`), re-apply the app label "MineX" and `android:usesCleartextTraffic="true"`.
+- **AI is advisory.** It uses Groq `openai/gpt-oss-120b`. If the AI is unreachable, the app shows a clearly labelled keyword-based estimate, and the inspector always confirms the severity.
+- **Voice-to-text** uses Groq Whisper large-v3-turbo, recorded as compact 16 kHz mono audio for speed. Hindi, English and mixed speech are supported by the model. Real Hindi speech from a phone microphone has not been tested here.
+- **Demo data is fictional.** Mines, people and records are labelled demo data.
+- The `apps/mobile/android/` folder is generated and git-ignored. Its settings (HTTPS-only network rules and target CPU types) are re-applied by `apps/mobile/plugins/withMinexAndroid.js` on `expo prebuild`.
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| Phone cannot use AI or dictation | The PC and phone must be on the same Wi-Fi, and the server must be started with `npm run command:start`. Check the PC's IP with `ipconfig`. If it changed, set `EXPO_PUBLIC_WEB_API_URL` in `apps/mobile/.env` and rebuild with `npm run build:apk:local --workspace @coalguard/mobile`. |
-| Web page is blank or login fails | Check that `apps/command/.env.local` exists. Regenerate it with `node scripts/final-db-setup.mjs --apply`; it is safe to re-run. |
-| Inspection shows "Saved on phone" | There is no internet. It uploads automatically when the connection returns; the sync banner shows the state. |
-| Demo data needs a reset | `supabase/seed/final/demo.sql` is re-runnable. Records it created and that were since changed are not reverted. |
+| The APK won't install | Uninstall the older MineX or MineX Field first; the signing key changed. |
+| Dictation says "Nothing was heard" | Hold the phone closer, speak for at least a second, then tap stop. You can always type instead. |
+| AI says "keyword-based estimate" | There is no internet or Groq is unavailable. Choose the severity manually; everything else works. |
+| An inspection shows "saved on phone" | There is no connection. It uploads automatically when the connection returns. |
+| A web page fails to load | Refresh, or check the deployment in the Vercel dashboard (project `minex-command`). |
 
 ## Recovery
 
-- **Git:** branch `rebuild/web-v2`, legacy tag `legacy-20261214-224142`, mobile checkpoint tag `mobile-pre-sprint-20261215`.
-- **Backups:** `E:\MineX_Backups\`.
-- **Database:** to rebuild a fresh project from scratch, create a new Supabase project, fill in `supabase/.env.final`, then run `node scripts/final-db-setup.mjs --apply`.
+- **Git tags:** `legacy-20261214-224142` (old Next.js app), `mobile-pre-sprint-20261215`, `pre-polish-20261215`.
+- **Backups:**
+  - `E:\MineX_Backups\MineX_Legacy_20261214-224142`: full old project and secrets.
+  - `E:\MineX_Backups\MineX_LiveData_20261215-113914`: old project data.
+  - `E:\MineX_Backups\MineX_PrePolish_Inspections_20261215-173055`: the inspection records cleared before the demo, plus their photos.
