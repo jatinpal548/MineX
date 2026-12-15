@@ -6,7 +6,7 @@
  * configured server-side the route returns `{ available: false }` and the UI
  * shows "Transcription unavailable" — a transcript is NEVER fabricated here.
  */
-import { env, isWebApiConfigured } from '@/lib/env';
+import { getAiServerUrl } from './server';
 import { supabase } from '@/lib/supabase';
 
 export interface TranscribeResult {
@@ -20,7 +20,8 @@ export interface TranscribeResult {
 const TIMEOUT_MS = 45_000;
 
 export async function transcribeRecording(uri: string): Promise<string | null> {
-  if (!isWebApiConfigured) return null;
+  const base = await getAiServerUrl();
+  if (!base) return null;
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
@@ -28,7 +29,7 @@ export async function transcribeRecording(uri: string): Promise<string | null> {
     form.append('audio', { uri, type: 'audio/mp4', name: 'dictation.m4a' } as unknown as Blob);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    const response = await fetch(env.webApiUrl + '/api/ai/transcribe', {
+    const response = await fetch(base + '/api/ai/transcribe', {
       method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token }, body: form,
       signal: controller.signal,
     }).finally(() => clearTimeout(timer));
@@ -44,7 +45,8 @@ export async function transcribeVoiceNote(
   evidenceId: string,
   languageHint?: string | null,
 ): Promise<TranscribeResult> {
-  if (!isWebApiConfigured) {
+  const base = await getAiServerUrl();
+  if (!base) {
     return { available: false, simulated: false, provider: 'none' };
   }
   try {
@@ -56,7 +58,7 @@ export async function transcribeVoiceNote(
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    const res = await fetch(`${env.webApiUrl}/api/ai/transcribe`, {
+    const res = await fetch(`${base}/api/ai/transcribe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ evidenceId, languageHint: languageHint ?? null }),

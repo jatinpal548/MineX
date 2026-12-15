@@ -1,9 +1,11 @@
 /**
  * MineX Android build settings, applied on every `expo prebuild` so they survive
  * regeneration of the git-ignored android/ folder:
- *  1. Network security: HTTPS everywhere; cleartext HTTP is allowed ONLY to the
- *     host in EXPO_PUBLIC_WEB_API_URL when that URL is http:// (the PC running the
- *     AI API on the demo Wi-Fi). Supabase traffic stays HTTPS-only.
+ *  1. Network security: Supabase is always called over https://. Plain HTTP is
+ *     permitted so the optional AI server can be a laptop on whatever Wi-Fi or
+ *     hotspot the demo uses (its IP changes and Android cannot allow-list IP
+ *     ranges). Set MINEX_HTTPS_ONLY=1 at prebuild to forbid cleartext entirely
+ *     when the AI server has an https:// address.
  *  2. ABIs: arm64-v8a (physical phones) + x86_64 (emulator) to keep builds fast.
  */
 const fs = require('fs');
@@ -19,15 +21,13 @@ function lanHost() {
   }
 }
 
-function networkSecurityXml(host) {
-  const domain = host
-    ? `\n  <domain-config cleartextTrafficPermitted="true">\n    <domain includeSubdomains="false">${host}</domain>\n  </domain-config>`
-    : '';
+function networkSecurityXml() {
+  const cleartext = process.env.MINEX_HTTPS_ONLY === '1' ? 'false' : 'true';
   return `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-  <base-config cleartextTrafficPermitted="false">
+  <base-config cleartextTrafficPermitted="${cleartext}">
     <trust-anchors><certificates src="system" /></trust-anchors>
-  </base-config>${domain}
+  </base-config>
 </network-security-config>
 `;
 }
@@ -38,7 +38,7 @@ module.exports = function withMinexAndroid(config) {
     async (cfg) => {
       const dir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/res/xml');
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'network_security_config.xml'), networkSecurityXml(lanHost()));
+      fs.writeFileSync(path.join(dir, 'network_security_config.xml'), networkSecurityXml());
       return cfg;
     },
   ]);

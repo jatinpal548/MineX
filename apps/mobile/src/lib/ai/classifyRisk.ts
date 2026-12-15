@@ -15,7 +15,7 @@
  */
 import { localRiskHeuristic } from '@coalguard/ai/heuristic';
 import type { RiskClassificationInput, RiskClassificationResult } from '@coalguard/ai/types';
-import { env, isWebApiConfigured } from '@/lib/env';
+import { getAiServerUrl } from './server';
 import { supabase } from '@/lib/supabase';
 
 export interface RiskAnalysis extends RiskClassificationResult {
@@ -28,7 +28,8 @@ export interface RiskAnalysis extends RiskClassificationResult {
 const TIMEOUT_MS = 12_000;
 
 export async function classifyRisk(input: RiskClassificationInput): Promise<RiskAnalysis> {
-  if (isWebApiConfigured) {
+  const base = await getAiServerUrl();
+  if (base) {
     try {
       const {
         data: { session },
@@ -39,7 +40,7 @@ export async function classifyRisk(input: RiskClassificationInput): Promise<Risk
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
-      const res = await fetch(`${env.webApiUrl}/api/ai/classify-risk`, {
+      const res = await fetch(`${base}/api/ai/classify-risk`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
